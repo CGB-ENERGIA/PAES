@@ -1216,7 +1216,15 @@ function filtrarPendencias(todas: Pendencia[], filtro: FiltroSituacao): Pendenci
 async function listarPendencias(filtro: FiltroSituacao): Promise<ListaPendencias> {
   const todas = await carregarPendencias();
   const abertas = todas.filter((p) => p.resolvidaEm === null).length;
-  return { pendencias: filtrarPendencias(todas, filtro), abertas, resolvidas: todas.length - abertas };
+  // Cada linha de blitz_itens é um item inspecionado; contar no banco evita trazer todas as linhas.
+  const { count, error } = await db.from("blitz_itens").select("blitz_id", { count: "exact", head: true });
+  if (error) throw error;
+  return {
+    pendencias: filtrarPendencias(todas, filtro),
+    abertas,
+    resolvidas: todas.length - abertas,
+    itensInspecionados: count ?? 0,
+  };
 }
 
 // Marca como resolvida (item trocado ou entregue) ou reabre uma pendência.

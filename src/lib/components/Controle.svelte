@@ -67,6 +67,7 @@
 
   // Sempre carrega tudo e filtra aqui: assim cada linha mostra, ao mesmo tempo, o que está aberto e o que já foi resolvido.
   let pendencias = $state<Pendencia[]>([]);
+  let itensInspecionados = $state(0);
   let carregando = $state(false);
   let carregou = $state(false);
   let erro = $state<string | null>(null);
@@ -79,7 +80,9 @@
     carregando = true;
     erro = null;
     try {
-      pendencias = (await api.pendencias("todas")).pendencias;
+      const lista = await api.pendencias("todas");
+      pendencias = lista.pendencias;
+      itensInspecionados = lista.itensInspecionados;
       carregou = true;
     } catch (falha) {
       erro = falha instanceof Error ? falha.message : "Não foi possível carregar as pendências.";
@@ -123,6 +126,9 @@
       // Dentro do nível, quanto é faltante (a base do termômetro) e quanto é troca (o topo).
       percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
       percentualTroca: itens > 0 ? (trocas / itens) * 100 : 0,
+      inspecionados: itensInspecionados,
+      // Dos itens inspecionados, quantos saíram faltantes ou com troca (resolvidos também contam: foram encontrados).
+      percentualComPendencia: itensInspecionados > 0 ? (registrados / itensInspecionados) * 100 : 0,
     };
   });
 
@@ -568,6 +574,20 @@
                 </div>
 
                 <div class="multa-linha">
+                  <span class="multa-cor cor-neutra" aria-hidden="true"></span>
+                  <div>
+                    <span class="multa-nome">
+                      Itens inspecionados
+                      <strong class="multa-destaque" use:numeroAnimado={{ valor: multa.inspecionados, formatar: inteiro }}></strong>
+                    </span>
+                    <span class="multa-valor-linha">
+                      <span use:numeroAnimado={{ valor: multa.percentualComPendencia, formatar: percentual }}></span>
+                      faltante ou com troca
+                    </span>
+                  </div>
+                </div>
+
+                <div class="multa-linha">
                   <span class="multa-cor falta-cor" aria-hidden="true"></span>
                   <div>
                     <span class="multa-nome">Faltantes</span>
@@ -916,10 +936,10 @@
     top: calc(100% + 6px);
     left: 0;
     z-index: 6;
-    width: min(340px, calc(100vw - 32px));
+    width: min(420px, calc(100vw - 32px));
     display: grid;
-    gap: 12px;
-    padding: 14px;
+    gap: 14px;
+    padding: 16px;
     background: var(--superficie);
     border: 1px solid var(--borda);
     border-radius: var(--raio);
@@ -949,16 +969,17 @@
 
   .multa-total-valor {
     font-family: var(--fonte-codigo);
-    font-size: 1.6rem;
+    font-size: clamp(1.2rem, 4.5vw, 1.6rem);
     font-weight: 700;
     line-height: 1.15;
+    overflow-wrap: anywhere;
   }
 
   .multa-corpo {
     display: grid;
-    grid-template-columns: 110px 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     gap: 16px;
-    align-items: end;
+    align-items: center;
   }
 
   /* Termômetro: o tubo sobe com o nível de multa em aberto; a base é faltante e o topo é troca */
@@ -977,7 +998,7 @@
 
   .multa-linha {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: 10px;
     font-size: 0.92rem;
@@ -985,10 +1006,15 @@
 
   .multa-nome {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     gap: 6px;
   }
 
+  .multa-destaque {
+    font-family: var(--fonte-codigo);
+    font-weight: 700;
+  }
 
   .multa-cor {
     width: 12px;
@@ -996,11 +1022,16 @@
     border-radius: 3px;
   }
 
+  .cor-neutra {
+    background: var(--primaria);
+  }
+
   .multa-valor-linha {
     display: block;
     color: var(--tinta-suave);
     font-family: var(--fonte-codigo);
     font-size: 0.85rem;
+    overflow-wrap: anywhere;
   }
 
   /* Caixa de multas tratadas: verde, para mostrar o que já foi resolvido */
@@ -1009,6 +1040,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
     padding: 10px 12px;
     background: var(--ok-suave);
     border: 1px solid var(--ok);

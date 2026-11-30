@@ -81,7 +81,7 @@
 
 <style>
   .termometro-svg {
-    width: 100px;
+    width: 90px;
     height: auto;
     overflow: visible;
   }
