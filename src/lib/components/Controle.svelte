@@ -9,7 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
-  import { ehCelular, gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
+  import { gerarGif, gerarImagem, salvarArquivo } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -27,52 +27,27 @@
     if (multaAberta && !(evento.target as HTMLElement).closest(".multa")) multaAberta = false;
   }
 
-  // Arte da multa para o WhatsApp. A imagem sai na hora; o vídeo leva uns segundos para gravar e,
-  // como o compartilhamento exige um toque recente, fica pronto para ser enviado com outro toque.
-  let gerandoArte = $state<"imagem" | "video" | null>(null);
-  let videoPronto = $state<File | null>(null);
-  const podeGravarVideo = videoDisponivel();
+  // Arte da multa para o WhatsApp: imagem (PNG) ou GIF animado, salvos em Downloads.
+  let gerandoArte = $state<"imagem" | "gif" | null>(null);
 
-  const dadosArte = () => ({
-    faltantes: multa.faltantes,
-    trocas: multa.trocas,
-    resolvidos: multa.resolvidos,
-    valorMulta: VALOR_MULTA,
-  });
-
-  async function entregar(arquivo: File, tipo: "imagem" | "video") {
-    mostrarAviso("ok", `${tipo === "imagem" ? "Imagem salva" : "Vídeo salvo"} em Downloads: ${arquivo.name}`);
-    await salvarArquivo(arquivo);
-  }
-
-  async function compartilharArte(tipo: "imagem" | "video") {
+  async function baixarArte(tipo: "imagem" | "gif") {
     if (gerandoArte) return;
     gerandoArte = tipo;
+    const dados = {
+      faltantes: multa.faltantes,
+      trocas: multa.trocas,
+      resolvidos: multa.resolvidos,
+      valorMulta: VALOR_MULTA,
+    };
     try {
-      if (tipo === "imagem") {
-        await entregar(await gerarImagem(dadosArte()), "imagem");
-      } else {
-        const video = await gerarVideo(dadosArte());
-        // No computador já salva; no celular espera o toque em "Enviar vídeo" para poder abrir o compartilhamento.
-        if (ehCelular()) {
-          videoPronto = video;
-          mostrarAviso("ok", "Vídeo pronto. Toque em Enviar vídeo.");
-        } else {
-          await entregar(video, "video");
-        }
-      }
+      const arquivo = tipo === "imagem" ? await gerarImagem(dados) : await gerarGif(dados);
+      mostrarAviso("ok", `${tipo === "imagem" ? "Imagem salva" : "GIF salvo"} em Downloads: ${arquivo.name}`);
+      await salvarArquivo(arquivo);
     } catch (falha) {
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível gerar o arquivo.");
     } finally {
       gerandoArte = null;
     }
-  }
-
-  async function enviarVideo() {
-    if (!videoPronto) return;
-    const arquivo = videoPronto;
-    videoPronto = null;
-    await entregar(arquivo, "video");
   }
 
   function teclaMulta(evento: KeyboardEvent) {
@@ -639,28 +614,24 @@
               </div>
             </div>
 
-            <!-- Arte para o WhatsApp: imagem na hora; o vídeo é gravado e depois enviado com um toque -->
+            <!-- Arte para o WhatsApp: imagem ou GIF animado, salvos em Downloads -->
             <div class="multa-acoes">
               <button
                 type="button"
                 class="botao-secundario"
-                onclick={() => compartilharArte("imagem")}
+                onclick={() => baixarArte("imagem")}
                 disabled={gerandoArte !== null || !carregou}
               >
                 {gerandoArte === "imagem" ? "Gerando..." : "Imagem"}
               </button>
-              {#if videoPronto}
-                <button type="button" class="botao" onclick={enviarVideo}>Enviar vídeo</button>
-              {:else if podeGravarVideo}
-                <button
-                  type="button"
-                  class="botao-secundario"
-                  onclick={() => compartilharArte("video")}
-                  disabled={gerandoArte !== null || !carregou}
-                >
-                  {gerandoArte === "video" ? "Gravando..." : "Vídeo animado"}
-                </button>
-              {/if}
+              <button
+                type="button"
+                class="botao-secundario"
+                onclick={() => baixarArte("gif")}
+                disabled={gerandoArte !== null || !carregou}
+              >
+                {gerandoArte === "gif" ? "Gerando GIF..." : "GIF animado"}
+              </button>
             </div>
           </div>
         {/if}
