@@ -462,15 +462,18 @@
       </p>
     {:else if equipes.length > 0}
       <div class="quadro distancia">
-        {@render colunas("Equipe", true)}
-        <div class="linha-total com-data" role="group" aria-label="Total de todas as equipes">
-          <span class="linha-nome">
-            <strong>Total</strong>
-            <span class="texto-suave">{equipes.length} {equipes.length === 1 ? "equipe" : "equipes"}</span>
-          </span>
-          {@render numeros(totalEquipes)}
-          <span class="vazio"></span>
-          <span class="vazio"></span>
+        <!-- Cabeçalho das colunas e linha de total ficam fixos ao rolar a página -->
+        <div class="cabecalho-quadro">
+          {@render colunas("Equipe", true)}
+          <div class="linha-total com-data" role="group" aria-label="Total de todas as equipes">
+            <span class="linha-nome">
+              <strong>Total</strong>
+              <span class="texto-suave">{equipes.length} {equipes.length === 1 ? "equipe" : "equipes"}</span>
+            </span>
+            {@render numeros(totalEquipes)}
+            <span class="vazio"></span>
+            <span class="vazio"></span>
+          </div>
         </div>
         {@render valores("total-equipes", totalEquipes)}
         <ul class="linhas" use:cascata={`${mostrar}|${filtroProcesso}|${busca}|${equipes.length}`}>
@@ -560,14 +563,16 @@
       </div>
 
       <div class="quadro">
-        {@render colunas("Membro", false)}
-        <div class="linha-total" role="group" aria-label="Total da equipe">
-          <span class="linha-nome">
-            <strong>Total da equipe</strong>
-            <span class="texto-suave">{gruposDaEquipe.length} {gruposDaEquipe.length === 1 ? "grupo" : "grupos"}</span>
-          </span>
-          {@render numeros(totalGrupos)}
-          <span class="vazio"></span>
+        <div class="cabecalho-quadro">
+          {@render colunas("Membro", false)}
+          <div class="linha-total" role="group" aria-label="Total da equipe">
+            <span class="linha-nome">
+              <strong>Total da equipe</strong>
+              <span class="texto-suave">{gruposDaEquipe.length} {gruposDaEquipe.length === 1 ? "grupo" : "grupos"}</span>
+            </span>
+            {@render numeros(totalGrupos)}
+            <span class="vazio"></span>
+          </div>
         </div>
         {@render valores("total-membros", totalGrupos)}
 
@@ -733,10 +738,20 @@
     color: var(--tinta-suave);
   }
 
+  /* Cabeçalho das colunas e linha de total: ficam no topo enquanto a página rola (abaixo da barra do app) */
+  .cabecalho-quadro {
+    position: sticky;
+    top: 60px;
+    z-index: 5;
+    background: var(--superficie);
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+
   .colunas .num {
     display: inline-flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: center;
     gap: 6px;
     white-space: nowrap;
   }
@@ -819,12 +834,12 @@
     font-size: 0.82rem;
   }
 
-  /* Números alinhados à direita, em coluna; o nome da coluna só aparece no celular */
+  /* Números centralizados em coluna; o nome da coluna só aparece no celular */
   .metrica {
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    text-align: right;
+    align-items: center;
+    text-align: center;
   }
 
   .metrica strong {
@@ -867,7 +882,7 @@
   }
 
   .metrica-data {
-    text-align: right;
+    text-align: center;
     font-size: 0.85rem;
   }
 
@@ -876,7 +891,7 @@
     padding: 0 14px;
   }
 
-  .linha-total + .valores {
+  .cabecalho-quadro + .valores {
     margin: -4px 0 8px;
   }
 
