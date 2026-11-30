@@ -9,7 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
-  import { gerarGif, gerarImagem, salvarArquivo } from "../imagemMulta";
+  import { gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -27,10 +27,12 @@
     if (multaAberta && !(evento.target as HTMLElement).closest(".multa")) multaAberta = false;
   }
 
-  // Arte da multa para o WhatsApp: imagem (PNG) ou GIF animado, salvos em Downloads.
-  let gerandoArte = $state<"imagem" | "gif" | null>(null);
+  // Arte da multa para o WhatsApp: imagem (PNG) ou vídeo animado (MP4), salvos em Downloads.
+  // O vídeo leva uns 6 segundos, porque é gravado em tempo real.
+  let gerandoArte = $state<"imagem" | "video" | null>(null);
+  const podeGravarVideo = videoDisponivel();
 
-  async function baixarArte(tipo: "imagem" | "gif") {
+  async function baixarArte(tipo: "imagem" | "video") {
     if (gerandoArte) return;
     gerandoArte = tipo;
     const dados = {
@@ -40,8 +42,8 @@
       valorMulta: VALOR_MULTA,
     };
     try {
-      const arquivo = tipo === "imagem" ? await gerarImagem(dados) : await gerarGif(dados);
-      mostrarAviso("ok", `${tipo === "imagem" ? "Imagem salva" : "GIF salvo"} em Downloads: ${arquivo.name}`);
+      const arquivo = tipo === "imagem" ? await gerarImagem(dados) : await gerarVideo(dados);
+      mostrarAviso("ok", `${tipo === "imagem" ? "Imagem salva" : "Vídeo salvo"} em Downloads: ${arquivo.name}`);
       await salvarArquivo(arquivo);
     } catch (falha) {
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível gerar o arquivo.");
@@ -614,7 +616,7 @@
               </div>
             </div>
 
-            <!-- Arte para o WhatsApp: imagem ou GIF animado, salvos em Downloads -->
+            <!-- Arte para o WhatsApp: imagem ou vídeo animado, salvos em Downloads -->
             <div class="multa-acoes">
               <button
                 type="button"
@@ -624,14 +626,16 @@
               >
                 {gerandoArte === "imagem" ? "Gerando..." : "Imagem"}
               </button>
-              <button
-                type="button"
-                class="botao-secundario"
-                onclick={() => baixarArte("gif")}
-                disabled={gerandoArte !== null || !carregou}
-              >
-                {gerandoArte === "gif" ? "Gerando GIF..." : "GIF animado"}
-              </button>
+              {#if podeGravarVideo}
+                <button
+                  type="button"
+                  class="botao-secundario"
+                  onclick={() => baixarArte("video")}
+                  disabled={gerandoArte !== null || !carregou}
+                >
+                  {gerandoArte === "video" ? "Gravando..." : "Vídeo animado"}
+                </button>
+              {/if}
             </div>
           </div>
         {/if}

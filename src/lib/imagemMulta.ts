@@ -1,7 +1,6 @@
-// Gera a imagem (PNG) e a animação (GIF) da multa para compartilhar no WhatsApp.
+// Gera a imagem (PNG) e o vídeo animado (MP4) da multa para compartilhar no WhatsApp.
 // Tudo é desenhado num canvas 1080×1350 (retrato, o formato que o WhatsApp mostra maior).
 
-import { GIFEncoder, applyPalette, quantize } from "gifenc";
 import { moeda, numero } from "./format";
 
 export interface DadosMulta {
@@ -344,46 +343,70 @@ export async function gerarImagem(dados: DadosMulta): Promise<File> {
   return new File([blob], nomeArquivo("png"), { type: "image/png" });
 }
 
-// GIF animado: o termômetro sobe e os números contam; o quadro final fica parado e o GIF recomeça.
-// Sai em 720×900 (a arte reduzida) para o arquivo ficar leve; o WhatsApp mostra no mesmo formato retrato.
-const LARGURA_GIF = 720;
-const ALTURA_GIF = 900;
-const QUADROS_GIF = 30;
+// Vídeo: MP4 é o formato que o WhatsApp aceita em todos os celulares; WebM fica como reserva
+// para o navegador que não grava MP4.
+function formatoDeVideo(): { mimeType: string; extensao: string } | null {
+  if (typeof MediaRecorder === "undefined") return null;
+  const opcoes = [
+    { mimeType: "video/mp4;codecs=avc1", extensao: "mp4" },
+    { mimeType: "video/mp4", extensao: "mp4" },
+    { mimeType: "video/webm;codecs=vp9", extensao: "webm" },
+    { mimeType: "video/webm", extensao: "webm" },
+  ];
+  return opcoes.find((opcao) => MediaRecorder.isTypeSupported(opcao.mimeType)) ?? null;
+}
 
-export async function gerarGif(dados: DadosMulta): Promise<File> {
+export function videoDisponivel(): boolean {
+  return formatoDeVideo() !== null && typeof HTMLCanvasElement.prototype.captureStream === "function";
+}
+
+// O vídeo abre com o resultado completo (é o quadro que vira a miniatura no WhatsApp), depois o
+// termômetro sobe e os números contam, e o quadro final fica parado até o fim.
+const ABERTURA_VIDEO = 800;
+
+export async function gerarVideo(dados: DadosMulta): Promise<File> {
+  const formato = formatoDeVideo();
+  if (!formato) throw new Error("Este navegador não grava vídeo. Use a imagem.");
   await carregarFontes();
   const canvas = document.createElement("canvas");
-  canvas.width = LARGURA_GIF;
-  canvas.height = ALTURA_GIF;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  if (!ctx) throw new Error("O navegador não conseguiu criar o GIF.");
-  const escala = LARGURA_GIF / LARGURA;
-  const pixels = (tempo: number) => {
-    ctx.setTransform(escala, 0, 0, escala, 0, 0);
-    desenharQuadro(ctx, dados, tempo);
-    return ctx.getImageData(0, 0, LARGURA_GIF, ALTURA_GIF).data;
+  canvas.width = LARGURA;
+  canvas.height = ALTURA;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("O navegador não conseguiu criar o vídeo.");
+  desenharQuadro(ctx, dados, 1);
+
+  const fluxo = canvas.captureStream(30);
+  const gravador = new MediaRecorder(fluxo, { mimeType: formato.mimeType, videoBitsPerSecond: 6_000_000 });
+  const partes: Blob[] = [];
+  gravador.ondataavailable = (evento) => {
+    if (evento.data.size > 0) partes.push(evento.data);
   };
-
-  // Uma paleta só, tirada do quadro final: as cores de todos os quadros aparecem nele, e o GIF não pisca.
-  const final = pixels(1);
-  const paleta = quantize(final, 256);
-  const gif = GIFEncoder();
-
-  // O primeiro quadro é o resultado completo: é ele que aparece quando o GIF é mostrado parado
-  // (miniatura, visualização ou WhatsApp tratando como foto). Depois a animação roda e volta ao final.
-  gif.writeFrame(applyPalette(final, paleta), LARGURA_GIF, ALTURA_GIF, {
-    palette: paleta,
-    repeat: 0,
-    delay: DURACAO_TOTAL - DURACAO_ANIMACAO,
+  const terminou = new Promise<void>((resolver) => {
+    gravador.onstop = () => resolver();
   });
-  const atraso = Math.round(DURACAO_ANIMACAO / QUADROS_GIF);
-  for (let quadro = 0; quadro < QUADROS_GIF; quadro++) {
-    gif.writeFrame(applyPalette(pixels(quadro / QUADROS_GIF), paleta), LARGURA_GIF, ALTURA_GIF, { delay: atraso });
-    // Devolve a vez ao navegador entre um quadro e outro, para a tela não travar.
-    await new Promise((resolver) => setTimeout(resolver));
-  }
-  gif.finish();
-  return new File([gif.bytes() as BlobPart], nomeArquivo("gif"), { type: "image/gif" });
+
+  // A gravação é em tempo real: cada quadro é desenhado conforme o tempo passa.
+  gravador.start();
+  const inicio = performance.now();
+  await new Promise<void>((resolver) => {
+    const quadro = (agora: number) => {
+      const decorrido = agora - inicio;
+      const tempo = decorrido < ABERTURA_VIDEO ? 1 : (decorrido - ABERTURA_VIDEO) / DURACAO_ANIMACAO;
+      desenharQuadro(ctx, dados, tempo);
+      if (decorrido >= ABERTURA_VIDEO + DURACAO_TOTAL) {
+        resolver();
+        return;
+      }
+      requestAnimationFrame(quadro);
+    };
+    requestAnimationFrame(quadro);
+  });
+  gravador.stop();
+  await terminou;
+  fluxo.getTracks().forEach((faixa) => faixa.stop());
+
+  const tipo = formato.mimeType.split(";")[0];
+  return new File([new Blob(partes, { type: tipo })], nomeArquivo(formato.extensao), { type: tipo });
 }
 
 function baixar(arquivo: File) {
