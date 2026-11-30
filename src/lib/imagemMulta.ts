@@ -371,16 +371,20 @@ export async function gerarGif(dados: DadosMulta): Promise<File> {
   };
 
   // Uma paleta só, tirada do quadro final: as cores de todos os quadros aparecem nele, e o GIF não pisca.
-  const paleta = quantize(pixels(1), 256);
+  const final = pixels(1);
+  const paleta = quantize(final, 256);
   const gif = GIFEncoder();
+
+  // O primeiro quadro é o resultado completo: é ele que aparece quando o GIF é mostrado parado
+  // (miniatura, visualização ou WhatsApp tratando como foto). Depois a animação roda e volta ao final.
+  gif.writeFrame(applyPalette(final, paleta), LARGURA_GIF, ALTURA_GIF, {
+    palette: paleta,
+    repeat: 0,
+    delay: DURACAO_TOTAL - DURACAO_ANIMACAO,
+  });
   const atraso = Math.round(DURACAO_ANIMACAO / QUADROS_GIF);
-  for (let quadro = 0; quadro <= QUADROS_GIF; quadro++) {
-    const indices = applyPalette(pixels(quadro / QUADROS_GIF), paleta);
-    const ultimo = quadro === QUADROS_GIF;
-    gif.writeFrame(indices, LARGURA_GIF, ALTURA_GIF, {
-      ...(quadro === 0 ? { palette: paleta, repeat: 0 } : {}),
-      delay: ultimo ? DURACAO_TOTAL - DURACAO_ANIMACAO : atraso,
-    });
+  for (let quadro = 0; quadro < QUADROS_GIF; quadro++) {
+    gif.writeFrame(applyPalette(pixels(quadro / QUADROS_GIF), paleta), LARGURA_GIF, ALTURA_GIF, { delay: atraso });
     // Devolve a vez ao navegador entre um quadro e outro, para a tela não travar.
     await new Promise((resolver) => setTimeout(resolver));
   }
