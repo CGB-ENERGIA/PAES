@@ -13,17 +13,21 @@ export interface DadosMulta {
 
 const LARGURA = 1080;
 const ALTURA = 1350;
+const MARGEM = 64;
 
 // Paleta fixa (tema escuro do app): a imagem fica igual para quem recebe, seja qual for o tema de quem gerou.
 const COR = {
-  fundo: "#0f151c",
-  fundoTopo: "#17202a",
-  cartao: "#17202a",
-  borda: "#2a3440",
-  tinta: "#e8edf3",
-  suave: "#9aa6b4",
-  vidro: "#0b1016",
+  fundo: "#0c1218",
+  brilho: "rgba(62, 132, 205, 0.16)",
+  cartao: "#151d26",
+  cartaoClaro: "#1b2530",
+  borda: "#26313d",
+  tinta: "#eef2f6",
+  suave: "#93a0ae",
+  vidro: "#0a0f14",
+  contornoVidro: "#7d8a98",
   falta: "#d4412c",
+  faltaTexto: "#f07a66",
   troca: "#f2b233",
   trocaTexto: "#f5c865",
   ok: "#3fae5a",
@@ -53,6 +57,26 @@ function retanguloArredondado(ctx: CanvasRenderingContext2D, x: number, y: numbe
   ctx.closePath();
 }
 
+// Cartão com fundo e borda finos, a base de cada bloco da arte.
+function cartao(ctx: CanvasRenderingContext2D, x: number, y: number, l: number, a: number, cor = COR.cartao) {
+  retanguloArredondado(ctx, x, y, l, a, 28);
+  ctx.fillStyle = cor;
+  ctx.fill();
+  ctx.strokeStyle = COR.borda;
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+// Rótulo em caixa alta com espaçamento entre letras (quando o navegador permite).
+function rotulo(ctx: CanvasRenderingContext2D, texto: string, x: number, y: number, alinhamento: CanvasTextAlign = "left") {
+  ctx.font = `600 28px ${FONTE.titulo}`;
+  ctx.fillStyle = COR.suave;
+  ctx.textAlign = alinhamento;
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "3px";
+  ctx.fillText(texto.toUpperCase(), x, y);
+  if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
+}
+
 // Quebra o texto em linhas que cabem na largura.
 function quebrarTexto(ctx: CanvasRenderingContext2D, texto: string, largura: number): string[] {
   const linhas: string[] = [];
@@ -71,7 +95,7 @@ function quebrarTexto(ctx: CanvasRenderingContext2D, texto: string, largura: num
 }
 
 // ---- Termômetro ----
-const TERMO = { cx: 190, topo: 560, base: 1010, cyBulbo: 1078 };
+const TERMO = { cx: 214, topo: 662, base: 988, cyBulbo: 1048 };
 
 // Tubo com topo arredondado e bulbo, desenhados como um só contorno.
 function formaTermometro(ctx: CanvasRenderingContext2D, meiaLargura: number, raioBulbo: number) {
@@ -98,24 +122,23 @@ function desenharTermometro(ctx: CanvasRenderingContext2D, faixas: Faixa[], tota
   const { cx, topo, base, cyBulbo } = TERMO;
   const alturaUtil = base - topo;
 
-  // Vidro: contorno claro e interior escuro, sem linhas internas entre tubo e bulbo.
-  ctx.fillStyle = COR.suave;
-  formaTermometro(ctx, 46, 74);
+  // Vidro: contorno e interior, sem linhas internas entre tubo e bulbo.
+  ctx.fillStyle = COR.contornoVidro;
+  formaTermometro(ctx, 40, 66);
   ctx.fillStyle = COR.vidro;
-  formaTermometro(ctx, 40, 68);
+  formaTermometro(ctx, 35, 61);
 
   // Escala de referência.
-  ctx.strokeStyle = COR.suave;
-  ctx.globalAlpha = 0.6;
-  ctx.lineWidth = 4;
+  ctx.strokeStyle = COR.contornoVidro;
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
   for (const marca of [0.25, 0.5, 0.75]) {
     const y = base - alturaUtil * marca;
     ctx.beginPath();
-    ctx.moveTo(cx + 56, y);
-    ctx.lineTo(cx + 74, y);
+    ctx.moveTo(cx + 50, y);
+    ctx.lineTo(cx + 64, y);
     ctx.stroke();
   }
-  ctx.globalAlpha = 1;
 
   // Líquido: as faixas sobem juntas, da base para o topo, até o nível atual.
   const alturaNivel = alturaUtil * progresso;
@@ -123,42 +146,43 @@ function desenharTermometro(ctx: CanvasRenderingContext2D, faixas: Faixa[], tota
   if (primeira) {
     ctx.fillStyle = primeira.cor;
     ctx.beginPath();
-    ctx.arc(cx, cyBulbo, 54, 0, Math.PI * 2);
+    ctx.arc(cx, cyBulbo, 49, 0, Math.PI * 2);
     ctx.fill();
   }
 
   let y = base;
   let ultimoRotulo = Infinity;
   const rotulos: { y: number; texto: string; cor: string }[] = [];
-  faixas.forEach((faixa, indice) => {
+  faixas.forEach((faixa) => {
     if (faixa.valor <= 0 || total <= 0) return;
     const altura = alturaNivel * (faixa.valor / total);
     ctx.fillStyle = faixa.cor;
     // A primeira faixa desce até dentro do bulbo para emendar com ele.
-    const extra = indice === faixas.indexOf(primeira!) ? 34 : 0;
-    ctx.fillRect(cx - 28, y - altura, 56, altura + extra);
-    const yRotulo = Math.min(y - altura / 2, ultimoRotulo - 50);
+    const extra = faixa === primeira ? 30 : 0;
+    ctx.fillRect(cx - 24, y - altura, 48, altura + extra);
+    const yRotulo = Math.min(y - altura / 2, ultimoRotulo - 48);
     ultimoRotulo = yRotulo;
     rotulos.push({ y: yRotulo, texto: `${Math.round((faixa.valor / total) * 100 * progresso)}%`, cor: faixa.corTexto });
     y -= altura;
   });
 
   // Brilho do vidro.
-  ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
-  retanguloArredondado(ctx, cx - 20, topo + 6, 9, alturaUtil - 30, 4.5);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.28)";
+  retanguloArredondado(ctx, cx - 17, topo + 4, 8, alturaUtil - 24, 4);
   ctx.fill();
   ctx.beginPath();
-  ctx.arc(cx - 22, cyBulbo - 24, 11, 0, Math.PI * 2);
+  ctx.arc(cx - 20, cyBulbo - 20, 10, 0, Math.PI * 2);
   ctx.fill();
 
   // Percentuais ao lado de cada cor.
-  ctx.font = `500 42px ${FONTE.codigo}`;
+  ctx.font = `500 38px ${FONTE.codigo}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
-  for (const rotulo of rotulos) {
-    ctx.fillStyle = rotulo.cor;
-    ctx.fillText(rotulo.texto, cx + 88, rotulo.y);
+  for (const item of rotulos) {
+    ctx.fillStyle = item.cor;
+    ctx.fillText(item.texto, cx + 78, item.y);
   }
+  ctx.textBaseline = "alphabetic";
 }
 
 // ---- Quadro completo ----
@@ -167,94 +191,133 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
   const itensAbertos = dados.faltantes + dados.trocas;
   const representados = itensAbertos + dados.resolvidos;
   const totalAberto = itensAbertos * dados.valorMulta;
+  const larguraUtil = LARGURA - MARGEM * 2;
 
-  // Fundo com leve degradê.
-  const degrade = ctx.createLinearGradient(0, 0, 0, ALTURA);
-  degrade.addColorStop(0, COR.fundoTopo);
-  degrade.addColorStop(1, COR.fundo);
-  ctx.fillStyle = degrade;
+  // Fundo escuro com um brilho azul no canto superior.
+  ctx.fillStyle = COR.fundo;
   ctx.fillRect(0, 0, LARGURA, ALTURA);
-
-  // Cabeçalho: marca e data.
+  const brilho = ctx.createRadialGradient(LARGURA - 120, 40, 0, LARGURA - 120, 40, 760);
+  brilho.addColorStop(0, COR.brilho);
+  brilho.addColorStop(1, "rgba(62, 132, 205, 0)");
+  ctx.fillStyle = brilho;
+  ctx.fillRect(0, 0, LARGURA, ALTURA);
   ctx.textBaseline = "alphabetic";
+
+  // Cabeçalho: marca à esquerda, data num selo à direita.
   ctx.textAlign = "left";
   ctx.fillStyle = COR.tinta;
-  ctx.font = `700 80px ${FONTE.titulo}`;
-  ctx.fillText("PAES", 80, 140);
+  ctx.font = `700 76px ${FONTE.titulo}`;
+  ctx.fillText("PAES", MARGEM, 132);
   ctx.fillStyle = COR.suave;
+  ctx.font = `500 24px ${FONTE.texto}`;
+  ctx.fillText("Programa de Acompanhamento de Equipamento de Segurança", MARGEM, 172);
+
+  const data = new Date().toLocaleDateString("pt-BR");
   ctx.font = `500 26px ${FONTE.texto}`;
-  ctx.fillText("Programa de Acompanhamento de Equipamento de Segurança", 80, 184);
-  ctx.textAlign = "right";
-  ctx.font = `500 30px ${FONTE.texto}`;
-  ctx.fillText(new Date().toLocaleDateString("pt-BR"), LARGURA - 80, 140);
-
-  // Faixa colorida sob o cabeçalho, nas três cores do termômetro.
-  const larguraFaixa = (LARGURA - 160) / 3;
-  [COR.falta, COR.troca, COR.ok].forEach((cor, indice) => {
-    ctx.fillStyle = cor;
-    ctx.fillRect(80 + indice * larguraFaixa, 214, larguraFaixa, 6);
-  });
-
-  // Total em aberto.
-  ctx.textAlign = "left";
-  ctx.fillStyle = COR.suave;
-  ctx.font = `600 38px ${FONTE.titulo}`;
-  ctx.fillText("MULTA EM ABERTO", 80, 300);
-  ctx.fillStyle = COR.tinta;
-  ctx.font = `500 104px ${FONTE.codigo}`;
-  ctx.fillText(moeda.format(Math.round(totalAberto * progresso)), 80, 405);
-  ctx.fillStyle = COR.suave;
-  ctx.font = `400 34px ${FONTE.texto}`;
-  ctx.fillText(`${inteiro(itensAbertos)} itens × ${moeda.format(dados.valorMulta)}`, 80, 460);
-
-  // Termômetro.
-  const faixas: Faixa[] = [
-    { cor: COR.falta, corTexto: COR.falta, valor: dados.faltantes },
-    { cor: COR.troca, corTexto: COR.trocaTexto, valor: dados.trocas },
-    { cor: COR.ok, corTexto: COR.okTexto, valor: dados.resolvidos },
-  ];
-  desenharTermometro(ctx, faixas, representados, progresso);
-  ctx.textAlign = "center";
-  ctx.textBaseline = "alphabetic";
-  ctx.fillStyle = COR.suave;
-  ctx.font = `500 32px ${FONTE.texto}`;
-  ctx.fillText(`${inteiro(representados * progresso)} itens`, TERMO.cx, 1196);
-
-  // Legenda: uma linha por situação, com valor e quantidade.
-  const linhas = [
-    { nome: "Resolvidos", cor: COR.ok, quantidade: dados.resolvidos },
-    { nome: "Faltantes", cor: COR.falta, quantidade: dados.faltantes },
-    { nome: "Com troca", cor: COR.troca, quantidade: dados.trocas },
-  ];
-  ctx.textAlign = "left";
-  linhas.forEach((linha, indice) => {
-    const y = 600 + indice * 190;
-    ctx.fillStyle = linha.cor;
-    retanguloArredondado(ctx, 500, y - 32, 34, 34, 8);
-    ctx.fill();
-    ctx.fillStyle = COR.tinta;
-    ctx.font = `500 44px ${FONTE.texto}`;
-    ctx.fillText(linha.nome, 554, y);
-    ctx.font = `500 56px ${FONTE.codigo}`;
-    ctx.fillText(moeda.format(Math.round(linha.quantidade * dados.valorMulta * progresso)), 500, y + 72);
-    ctx.fillStyle = COR.suave;
-    ctx.font = `400 30px ${FONTE.texto}`;
-    ctx.fillText(`${inteiro(linha.quantidade * progresso)} itens`, 500, y + 118);
-  });
-
-  // Explicação da regra.
-  ctx.fillStyle = COR.cartao;
-  retanguloArredondado(ctx, 80, 1226, LARGURA - 160, 96, 18);
+  const larguraData = ctx.measureText(data).width + 44;
+  retanguloArredondado(ctx, LARGURA - MARGEM - larguraData, 82, larguraData, 52, 26);
+  ctx.fillStyle = COR.cartaoClaro;
   ctx.fill();
   ctx.strokeStyle = COR.borda;
   ctx.lineWidth = 2;
   ctx.stroke();
   ctx.fillStyle = COR.tinta;
+  ctx.textAlign = "center";
+  ctx.fillText(data, LARGURA - MARGEM - larguraData / 2, 117);
+
+  // Destaque: multa em aberto.
+  cartao(ctx, MARGEM, 220, larguraUtil, 256);
+  ctx.fillStyle = COR.falta;
+  ctx.beginPath();
+  ctx.arc(MARGEM + 46, 279, 8, 0, Math.PI * 2);
+  ctx.fill();
+  rotulo(ctx, "Multa em aberto", MARGEM + 66, 289);
+  ctx.textAlign = "left";
+  ctx.fillStyle = COR.tinta;
+  ctx.font = `500 96px ${FONTE.codigo}`;
+  ctx.fillText(moeda.format(Math.round(totalAberto * progresso)), MARGEM + 36, 392);
+  ctx.fillStyle = COR.suave;
   ctx.font = `400 30px ${FONTE.texto}`;
+  ctx.fillText(
+    `${inteiro(itensAbertos)} itens pendentes × ${moeda.format(dados.valorMulta)} por item`,
+    MARGEM + 40,
+    446,
+  );
+
+  // Situação dos itens: termômetro à esquerda, uma linha por situação à direita.
+  const topoSituacao = 502;
+  cartao(ctx, MARGEM, topoSituacao, larguraUtil, 630);
+  rotulo(ctx, "Situação dos itens", MARGEM + 40, topoSituacao + 64);
+  ctx.font = `500 28px ${FONTE.texto}`;
+  ctx.fillStyle = COR.suave;
+  ctx.textAlign = "right";
+  ctx.fillText(`${inteiro(representados * progresso)} itens no total`, LARGURA - MARGEM - 40, topoSituacao + 64);
+  ctx.fillStyle = COR.borda;
+  ctx.fillRect(MARGEM + 40, topoSituacao + 92, larguraUtil - 80, 2);
+
+  const faixas: Faixa[] = [
+    { cor: COR.falta, corTexto: COR.faltaTexto, valor: dados.faltantes },
+    { cor: COR.troca, corTexto: COR.trocaTexto, valor: dados.trocas },
+    { cor: COR.ok, corTexto: COR.okTexto, valor: dados.resolvidos },
+  ];
+  desenharTermometro(ctx, faixas, representados, progresso);
+
+  const linhas = [
+    { nome: "Resolvidos", cor: COR.ok, quantidade: dados.resolvidos },
+    { nome: "Faltantes", cor: COR.falta, quantidade: dados.faltantes },
+    { nome: "Com troca", cor: COR.troca, quantidade: dados.trocas },
+  ];
+  const xLinha = 470;
+  const larguraLinha = LARGURA - MARGEM - 40 - xLinha;
+  linhas.forEach((linha, indice) => {
+    const y = topoSituacao + 128 + indice * 162;
+    retanguloArredondado(ctx, xLinha, y, larguraLinha, 140, 20);
+    ctx.fillStyle = COR.cartaoClaro;
+    ctx.fill();
+    // Faixa de cor à esquerda da linha.
+    retanguloArredondado(ctx, xLinha, y, 10, 140, 5);
+    ctx.fillStyle = linha.cor;
+    ctx.fill();
+
+    ctx.textAlign = "left";
+    ctx.fillStyle = COR.tinta;
+    ctx.font = `600 34px ${FONTE.texto}`;
+    ctx.fillText(linha.nome, xLinha + 36, y + 54);
+    ctx.textAlign = "right";
+    ctx.fillStyle = COR.suave;
+    ctx.font = `500 26px ${FONTE.texto}`;
+    ctx.fillText(`${inteiro(linha.quantidade * progresso)} itens`, xLinha + larguraLinha - 28, y + 54);
+    ctx.textAlign = "left";
+    ctx.fillStyle = COR.tinta;
+    ctx.font = `500 46px ${FONTE.codigo}`;
+    ctx.fillText(moeda.format(Math.round(linha.quantidade * dados.valorMulta * progresso)), xLinha + 36, y + 112);
+  });
+
+  // Regra da multa, com um ícone de aviso.
+  const topoRegra = 1158;
+  cartao(ctx, MARGEM, topoRegra, larguraUtil, 112, "rgba(242, 178, 51, 0.08)");
+  ctx.strokeStyle = COR.troca;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(MARGEM + 58, topoRegra + 56, 22, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = COR.troca;
+  ctx.font = `700 30px ${FONTE.texto}`;
+  ctx.textAlign = "center";
+  ctx.fillText("!", MARGEM + 58, topoRegra + 67);
+  ctx.textAlign = "left";
+  ctx.fillStyle = COR.tinta;
+  ctx.font = `400 28px ${FONTE.texto}`;
   const regra = `A multa é de ${moeda.format(dados.valorMulta)} para cada item faltante ou pendente de troca.`;
-  quebrarTexto(ctx, regra, LARGURA - 220)
-    .slice(0, 2)
-    .forEach((texto, indice) => ctx.fillText(texto, 110, 1264 + indice * 38));
+  const linhasRegra = quebrarTexto(ctx, regra, larguraUtil - 140).slice(0, 2);
+  const primeiraLinha = topoRegra + 56 - (linhasRegra.length - 1) * 18 + 10;
+  linhasRegra.forEach((texto, indice) => ctx.fillText(texto, MARGEM + 104, primeiraLinha + indice * 36));
+
+  // Rodapé.
+  ctx.textAlign = "center";
+  ctx.fillStyle = COR.suave;
+  ctx.font = `500 22px ${FONTE.texto}`;
+  ctx.fillText("PAES · Controle de pendências", LARGURA / 2, ALTURA - 34);
 }
 
 // Garante que as fontes do app estejam carregadas antes de desenhar.
@@ -262,29 +325,25 @@ async function carregarFontes() {
   if (!("fonts" in document)) return;
   await Promise.all(
     [
-      `700 80px ${FONTE.titulo}`,
-      `600 38px ${FONTE.titulo}`,
+      `700 76px ${FONTE.titulo}`,
+      `600 28px ${FONTE.titulo}`,
       `400 30px ${FONTE.texto}`,
-      `500 44px ${FONTE.texto}`,
-      `500 56px ${FONTE.codigo}`,
+      `500 26px ${FONTE.texto}`,
+      `600 34px ${FONTE.texto}`,
+      `500 46px ${FONTE.codigo}`,
     ].map((fonte) => document.fonts.load(fonte).catch(() => [])),
   );
-}
-
-function criarCanvas(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } {
-  const canvas = document.createElement("canvas");
-  canvas.width = LARGURA;
-  canvas.height = ALTURA;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("O navegador não conseguiu criar a imagem.");
-  return { canvas, ctx };
 }
 
 const nomeArquivo = (extensao: string) => `multa-paes-${new Date().toISOString().slice(0, 10)}.${extensao}`;
 
 export async function gerarImagem(dados: DadosMulta): Promise<File> {
   await carregarFontes();
-  const { canvas, ctx } = criarCanvas();
+  const canvas = document.createElement("canvas");
+  canvas.width = LARGURA;
+  canvas.height = ALTURA;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("O navegador não conseguiu criar a imagem.");
   desenharQuadro(ctx, dados, 1);
   const blob = await new Promise<Blob | null>((resolver) => canvas.toBlob(resolver, "image/png"));
   if (!blob) throw new Error("Não foi possível gerar a imagem.");
