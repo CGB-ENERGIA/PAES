@@ -113,22 +113,24 @@
       else trocas += 1;
     }
     const itens = faltantes + trocas;
-    const registrados = itens + resolvidos;
+    const inspecionados = itensInspecionados;
+    // Tudo em relação ao total de itens inspecionados.
+    const porInspecionados = (valor: number) => (inspecionados > 0 ? (valor / inspecionados) * 100 : 0);
     return {
       faltantes,
       trocas,
       itens,
       resolvidos,
+      inspecionados,
       total: itens * VALOR_MULTA,
       valorResolvidos: resolvidos * VALOR_MULTA,
-      // Parte do termômetro preenchida: quanto da multa registrada ainda está em aberto.
-      percentualAberto: registrados > 0 ? (itens / registrados) * 100 : 0,
-      // Dentro do nível, quanto é faltante (a base do termômetro) e quanto é troca (o topo).
+      // Nível do termômetro: quanto dos itens inspecionados está faltante ou com troca em aberto.
+      percentualAberto: porInspecionados(itens),
+      // Dentro do nível, a parte faltante (base do termômetro); o restante é troca (topo).
       percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
-      percentualTroca: itens > 0 ? (trocas / itens) * 100 : 0,
-      inspecionados: itensInspecionados,
-      // Dos itens inspecionados, quantos saíram faltantes ou com troca (resolvidos também contam: foram encontrados).
-      percentualComPendencia: itensInspecionados > 0 ? (registrados / itensInspecionados) * 100 : 0,
+      rotuloFaltante: porInspecionados(faltantes),
+      rotuloTroca: porInspecionados(trocas),
+      percentualComPendencia: porInspecionados(itens),
     };
   });
 
@@ -558,12 +560,13 @@
                 <Termometro
                   aberto={multa.percentualAberto}
                   percentualFaltante={multa.percentualFaltante}
-                  percentualTroca={multa.percentualTroca}
+                  rotuloFaltante={multa.rotuloFaltante}
+                  rotuloTroca={multa.rotuloTroca}
                   temFaltante={multa.faltantes > 0}
                   temTroca={multa.trocas > 0}
                   descricao="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
                 />
-                <span class="termometro-legenda">Total: {inteiro(multa.itens)}</span>
+                <span class="termometro-legenda">{inteiro(multa.itens)} de {inteiro(multa.inspecionados)}</span>
               </div>
 
               <div class="multa-detalhes">
@@ -582,7 +585,7 @@
                     </span>
                     <span class="multa-valor-linha">
                       <span use:numeroAnimado={{ valor: multa.percentualComPendencia, formatar: percentual }}></span>
-                      faltante ou com troca
+                      faltante ou com troca em aberto
                     </span>
                   </div>
                 </div>

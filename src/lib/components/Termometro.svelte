@@ -4,17 +4,19 @@
   import { reduzirMovimento } from "../actions/animar";
 
   interface Props {
-    // Quanto da multa registrada ainda está em aberto (0 a 100). Define a altura do nível no tubo.
+    // Itens em aberto como porcentagem dos inspecionados (0 a 100). Define a altura do nível no tubo.
     aberto: number;
     // Dentro do nível, a parte que é faltante (0 a 100). O restante é troca. Faltante fica na base.
     percentualFaltante: number;
-    percentualTroca: number;
+    // Porcentagens exibidas ao lado de cada cor, sobre o total de inspecionados.
+    rotuloFaltante: number;
+    rotuloTroca: number;
     temFaltante: boolean;
     temTroca: boolean;
     descricao: string;
   }
 
-  let { aberto, percentualFaltante, percentualTroca, temFaltante, temTroca, descricao }: Props = $props();
+  let { aberto, percentualFaltante, rotuloFaltante, rotuloTroca, temFaltante, temTroca, descricao }: Props = $props();
 
   // Geometria do desenho (unidades do SVG): o tubo vai da base (y=132) até o topo útil (y=20).
   const BASE = 132;
@@ -69,12 +71,12 @@
   <!-- Percentuais ao lado de cada cor -->
   {#if temFaltante}
     <text class="rotulo falta-texto" x="60" y={yRotuloFaltante} dominant-baseline="central">
-      {Math.round(percentualFaltante)}%
+      {Math.round(rotuloFaltante)}%
     </text>
   {/if}
   {#if temTroca}
     <text class="rotulo troca-texto" x="60" y={yRotuloTroca} dominant-baseline="central">
-      {Math.round(percentualTroca)}%
+      {Math.round(rotuloTroca)}%
     </text>
   {/if}
 </svg>
