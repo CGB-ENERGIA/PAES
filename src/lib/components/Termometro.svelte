@@ -4,42 +4,57 @@
   import { reduzirMovimento } from "../actions/animar";
 
   interface Props {
-    // Itens em aberto como porcentagem dos inspecionados (0 a 100). Define a altura do nível no tubo.
-    aberto: number;
-    // Dentro do nível, a parte que é faltante (0 a 100). O restante é troca. Faltante fica na base.
+    // Percentuais sobre o total de itens representados (somam 100, ou 0 quando não há itens).
+    // Ordem da base para o topo: faltante, troca, resolvidos.
     percentualFaltante: number;
-    // Porcentagens exibidas ao lado de cada cor, sobre o total de inspecionados.
-    rotuloFaltante: number;
-    rotuloTroca: number;
-    temFaltante: boolean;
-    temTroca: boolean;
+    percentualTroca: number;
+    percentualResolvidos: number;
     descricao: string;
   }
 
-  let { aberto, percentualFaltante, rotuloFaltante, rotuloTroca, temFaltante, temTroca, descricao }: Props = $props();
+  let { percentualFaltante, percentualTroca, percentualResolvidos, descricao }: Props = $props();
 
   // Geometria do desenho (unidades do SVG): o tubo vai da base (y=132) até o topo útil (y=20).
   const BASE = 132;
   const TOPO = 20;
   const ALTURA = BASE - TOPO;
+  // Distância mínima entre rótulos, para não se sobreporem quando uma faixa é fina.
+  const ESPACO_ENTRE_ROTULOS = 14;
 
-  // O nível sobe de zero até o valor atual ao montar, e acompanha as mudanças depois.
+  const total = $derived(percentualFaltante + percentualTroca + percentualResolvidos);
+
+  // O nível sobe de zero até o total ao montar, e acompanha as mudanças depois.
   const nivel = new Tween(0, { duration: 1200, easing: cubicOut });
   $effect(() => {
-    nivel.set(aberto, { duration: reduzirMovimento() ? 0 : 1200 });
+    nivel.set(total, { duration: reduzirMovimento() ? 0 : 1200 });
   });
 
-  const altura = $derived((nivel.current / 100) * ALTURA);
-  const alturaFaltante = $derived(altura * (percentualFaltante / 100));
-  const yTopo = $derived(BASE - altura);
-  const yFaltante = $derived(BASE - alturaFaltante);
-  // Rótulos centralizados em cada trecho de cor. Quando o nível é baixo, os dois ficariam sobrepostos:
-  // nesse caso o rótulo de troca sobe para continuar legível.
-  const ESPACO_ENTRE_ROTULOS = 14;
-  const yRotuloFaltante = $derived(BASE - alturaFaltante / 2);
-  const yRotuloTroca = $derived(
-    Math.min(BASE - (alturaFaltante + altura) / 2, yRotuloFaltante - ESPACO_ENTRE_ROTULOS),
-  );
+  // Faixas da base para o topo. A altura de cada uma cresce junto com o nível.
+  const faixas = $derived.by(() => {
+    const altura = (nivel.current / 100) * ALTURA;
+    const definicoes = [
+      { chave: "falta", percentual: percentualFaltante },
+      { chave: "troca", percentual: percentualTroca },
+      { chave: "resolvido", percentual: percentualResolvidos },
+    ];
+    let base = BASE;
+    let ultimoRotulo = Infinity;
+    return definicoes.map((faixa) => {
+      const alturaFaixa = total > 0 ? altura * (faixa.percentual / total) : 0;
+      const y = base - alturaFaixa;
+      // Rótulo no centro da faixa, empurrado para cima se ficar colado no rótulo de baixo.
+      let yRotulo = base - alturaFaixa / 2;
+      if (faixa.percentual > 0) {
+        yRotulo = Math.min(yRotulo, ultimoRotulo - ESPACO_ENTRE_ROTULOS);
+        ultimoRotulo = yRotulo;
+      }
+      base = y;
+      return { ...faixa, y, altura: alturaFaixa, yRotulo };
+    });
+  });
+
+  // O bulbo tem a cor da primeira faixa com itens, de baixo para cima.
+  const corBulbo = $derived(faixas.find((faixa) => faixa.percentual > 0)?.chave ?? "vazio");
   const marcas = [25, 50, 75];
 </script>
 
@@ -61,11 +76,14 @@
     <line class="escala" x1="48" x2="53" y1={BASE - (ALTURA * marca) / 100} y2={BASE - (ALTURA * marca) / 100} />
   {/each}
 
-  <!-- Líquido: faltante na base, troca por cima -->
+  <!-- Líquido: faltante na base, troca no meio e resolvidos no topo -->
   <g clip-path="url(#termometro-interno)">
-    <circle class={temFaltante ? "falta" : "troca"} cx="32" cy="146" r="18" />
-    <rect class="troca" x="22" width="20" y={yTopo} height={altura - alturaFaltante} />
-    <rect class="falta" x="22" width="20" y={yFaltante} height={alturaFaltante} />
+    {#if corBulbo !== "vazio"}
+      <circle class={corBulbo} cx="32" cy="146" r="18" />
+    {/if}
+    {#each faixas as faixa (faixa.chave)}
+      <rect class={faixa.chave} x="22" width="20" y={faixa.y} height={faixa.altura} />
+    {/each}
   </g>
 
   <!-- Brilho do vidro -->
@@ -73,16 +91,13 @@
   <circle class="brilho" cx="26" cy="140" r="3.5" />
 
   <!-- Percentuais ao lado de cada cor -->
-  {#if temFaltante}
-    <text class="rotulo falta-texto" x="60" y={yRotuloFaltante} dominant-baseline="central">
-      {Math.round(rotuloFaltante)}%
-    </text>
-  {/if}
-  {#if temTroca}
-    <text class="rotulo troca-texto" x="60" y={yRotuloTroca} dominant-baseline="central">
-      {Math.round(rotuloTroca)}%
-    </text>
-  {/if}
+  {#each faixas as faixa (faixa.chave)}
+    {#if faixa.percentual > 0}
+      <text class="rotulo texto-{faixa.chave}" x="60" y={faixa.yRotulo} dominant-baseline="central">
+        {Math.round(faixa.percentual)}%
+      </text>
+    {/if}
+  {/each}
 </svg>
 
 <style>
@@ -112,6 +127,10 @@
     fill: var(--atencao);
   }
 
+  .resolvido {
+    fill: var(--ok);
+  }
+
   .brilho {
     fill: #fff;
     opacity: 0.35;
@@ -123,11 +142,15 @@
     font-weight: 700;
   }
 
-  .falta-texto {
+  .texto-falta {
     fill: var(--falta);
   }
 
-  .troca-texto {
+  .texto-troca {
     fill: var(--atencao-texto);
+  }
+
+  .texto-resolvido {
+    fill: var(--ok-texto);
   }
 </style>

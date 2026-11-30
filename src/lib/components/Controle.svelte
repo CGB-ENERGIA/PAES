@@ -67,7 +67,6 @@
 
   // Sempre carrega tudo e filtra aqui: assim cada linha mostra, ao mesmo tempo, o que está aberto e o que já foi resolvido.
   let pendencias = $state<Pendencia[]>([]);
-  let itensInspecionados = $state(0);
   let carregando = $state(false);
   let carregou = $state(false);
   let erro = $state<string | null>(null);
@@ -80,9 +79,7 @@
     carregando = true;
     erro = null;
     try {
-      const lista = await api.pendencias("todas");
-      pendencias = lista.pendencias;
-      itensInspecionados = lista.itensInspecionados;
+      pendencias = (await api.pendencias("todas")).pendencias;
       carregou = true;
     } catch (falha) {
       erro = falha instanceof Error ? falha.message : "Não foi possível carregar as pendências.";
@@ -113,29 +110,24 @@
       else trocas += 1;
     }
     const itens = faltantes + trocas;
-    const inspecionados = itensInspecionados;
-    // Tudo em relação ao total de itens inspecionados.
-    const porInspecionados = (valor: number) => (inspecionados > 0 ? (valor / inspecionados) * 100 : 0);
+    // Itens representados no termômetro: faltantes e trocas em aberto mais os resolvidos.
+    const representados = itens + resolvidos;
+    const sobreRepresentados = (valor: number) => (representados > 0 ? (valor / representados) * 100 : 0);
     return {
       faltantes,
       trocas,
       itens,
       resolvidos,
-      inspecionados,
+      representados,
       total: itens * VALOR_MULTA,
       valorResolvidos: resolvidos * VALOR_MULTA,
-      // Nível do termômetro: quanto dos itens inspecionados está faltante ou com troca em aberto.
-      percentualAberto: porInspecionados(itens),
-      // Dentro do nível, a parte faltante (base do termômetro); o restante é troca (topo).
-      percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
-      rotuloFaltante: porInspecionados(faltantes),
-      rotuloTroca: porInspecionados(trocas),
-      percentualComPendencia: porInspecionados(itens),
+      percentualFaltante: sobreRepresentados(faltantes),
+      percentualTroca: sobreRepresentados(trocas),
+      percentualResolvidos: sobreRepresentados(resolvidos),
     };
   });
 
   const inteiro = (valor: number) => numero.format(Math.round(valor));
-  const percentual = (valor: number) => `${Math.round(valor)}%`;
 
   const casaBusca = (p: Pendencia) =>
     termo === "" || normalizarTexto(`${p.prefixo} ${p.descricao} ${p.colaborador ?? ""}`).includes(termo);
@@ -558,15 +550,12 @@
             <div class="multa-corpo">
               <div class="termometro">
                 <Termometro
-                  aberto={multa.percentualAberto}
                   percentualFaltante={multa.percentualFaltante}
-                  rotuloFaltante={multa.rotuloFaltante}
-                  rotuloTroca={multa.rotuloTroca}
-                  temFaltante={multa.faltantes > 0}
-                  temTroca={multa.trocas > 0}
-                  descricao="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
+                  percentualTroca={multa.percentualTroca}
+                  percentualResolvidos={multa.percentualResolvidos}
+                  descricao="{inteiro(multa.faltantes)} faltantes, {inteiro(multa.trocas)} com troca e {inteiro(multa.resolvidos)} resolvidos"
                 />
-                <span class="termometro-legenda">{inteiro(multa.resolvidos)} resolvidos</span>
+                <span class="termometro-legenda">{inteiro(multa.representados)} itens</span>
               </div>
 
               <div class="multa-detalhes">

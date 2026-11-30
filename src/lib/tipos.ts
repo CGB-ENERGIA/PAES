@@ -229,8 +229,6 @@ export interface ListaPendencias {
   pendencias: Pendencia[];
   abertas: number;
   resolvidas: number;
-  // Total de itens inspecionados em todas as blitz (conformes e não conformes).
-  itensInspecionados: number;
 }
 
 export interface RankingEquipe {
