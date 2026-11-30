@@ -577,16 +577,13 @@
                 </div>
 
                 <div class="multa-linha">
-                  <span class="multa-cor cor-neutra" aria-hidden="true"></span>
+                  <span class="multa-cor cor-ok" aria-hidden="true"></span>
                   <div>
                     <span class="multa-nome">
-                      Itens inspecionados
-                      <strong class="multa-destaque" use:numeroAnimado={{ valor: multa.inspecionados, formatar: inteiro }}></strong>
+                      Resolvidos
+                      <strong class="multa-destaque" use:numeroAnimado={{ valor: multa.resolvidos, formatar: inteiro }}></strong>
                     </span>
-                    <span class="multa-valor-linha">
-                      <span use:numeroAnimado={{ valor: multa.percentualComPendencia, formatar: percentual }}></span>
-                      faltante ou com troca em aberto
-                    </span>
+                    <span class="multa-valor-linha">{moeda.format(multa.valorResolvidos)} tratados</span>
                   </div>
                 </div>
 
@@ -607,16 +604,6 @@
               </div>
             </div>
 
-            <div class="multa-resolvidos">
-              <div class="multa-resolvidos-texto">
-                <span class="multa-total-rotulo">Resolvidos</span>
-                <span class="nota">multas tratadas</span>
-              </div>
-              <div class="multa-resolvidos-valores">
-                <strong class="codigo" use:numeroAnimado={{ valor: multa.resolvidos, formatar: inteiro }}></strong>
-                <span class="multa-valor-linha" use:numeroAnimado={{ valor: multa.valorResolvidos, formatar: moeda.format }}></span>
-              </div>
-            </div>
           </div>
         {/if}
       </div>
@@ -1025,10 +1012,6 @@
     border-radius: 3px;
   }
 
-  .cor-neutra {
-    background: var(--primaria);
-  }
-
   .multa-valor-linha {
     display: block;
     color: var(--tinta-suave);
@@ -1038,36 +1021,8 @@
   }
 
   /* Caixa de multas tratadas: verde, para mostrar o que já foi resolvido */
-  .multa-resolvidos {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-    padding: 10px 12px;
-    background: var(--ok-suave);
-    border: 1px solid var(--ok);
-    border-radius: var(--raio);
-    color: var(--ok-texto);
-  }
-
-  .multa-resolvidos .multa-total-rotulo {
-    color: var(--ok-texto);
-  }
-
-  /* "Resolvidos" e "multas tratadas" ficam numa linha só */
-  .multa-resolvidos-texto {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: nowrap;
-    gap: 6px;
-    white-space: nowrap;
-  }
-
-  .multa-resolvidos-valores {
-    display: grid;
-    justify-items: end;
-    font-size: 1.1rem;
+  .cor-ok {
+    background: var(--ok);
   }
 
   .falta-cor {
