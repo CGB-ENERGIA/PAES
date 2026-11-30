@@ -568,11 +568,8 @@
                 <div class="multa-linha">
                   <span class="multa-cor cor-ok" aria-hidden="true"></span>
                   <div>
-                    <span class="multa-nome">
-                      Resolvidos
-                      <strong class="multa-destaque" use:numeroAnimado={{ valor: multa.resolvidos, formatar: inteiro }}></strong>
-                    </span>
-                    <span class="multa-valor-linha">{moeda.format(multa.valorResolvidos)} tratados</span>
+                    <span class="multa-nome">Resolvidos</span>
+                    <span class="multa-valor-linha">{moeda.format(multa.valorResolvidos)}</span>
                   </div>
                 </div>
 
