@@ -987,11 +987,6 @@
     gap: 6px;
   }
 
-  .multa-destaque {
-    font-family: var(--fonte-codigo);
-    font-weight: 700;
-  }
-
   .multa-cor {
     width: 12px;
     height: 12px;
