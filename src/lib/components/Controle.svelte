@@ -566,7 +566,7 @@
                   temTroca={multa.trocas > 0}
                   descricao="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
                 />
-                <span class="termometro-legenda">{inteiro(multa.itens)} de {inteiro(multa.inspecionados)}</span>
+                <span class="termometro-legenda">{inteiro(multa.resolvidos)} resolvidos</span>
               </div>
 
               <div class="multa-detalhes">
