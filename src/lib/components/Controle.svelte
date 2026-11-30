@@ -552,11 +552,30 @@
                 role="img"
                 aria-label="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
               >
-                <div class="termometro-tubo">
-                  <div class="termometro-nivel" use:colunaAnimada={multa.percentualAberto}>
-                    <div class="falta-cor" style:flex-basis="{multa.percentualFaltante}%"></div>
-                    <div class="atencao-cor"></div>
+                <div class="termometro-corpo">
+                  <div class="termometro-tubo">
+                    <div class="termometro-nivel" use:colunaAnimada={multa.percentualAberto}>
+                      <div class="falta-cor" style:flex-basis="{multa.percentualFaltante}%"></div>
+                      <div class="atencao-cor"></div>
+                    </div>
                   </div>
+                  <!-- Cada percentual fica à altura do centro do seu trecho de cor -->
+                  {#if multa.faltantes > 0}
+                    <span
+                      class="termometro-percentual falta-texto"
+                      style:bottom={`${(multa.percentualAberto * multa.percentualFaltante) / 200}%`}
+                    >
+                      <strong use:numeroAnimado={{ valor: multa.percentualFaltante, formatar: percentual }}></strong>
+                    </span>
+                  {/if}
+                  {#if multa.trocas > 0}
+                    <span
+                      class="termometro-percentual atencao-texto"
+                      style:bottom={`${(multa.percentualAberto * (100 + multa.percentualFaltante)) / 200}%`}
+                    >
+                      <strong use:numeroAnimado={{ valor: multa.percentualTroca, formatar: percentual }}></strong>
+                    </span>
+                  {/if}
                 </div>
                 <div class="termometro-bulbo" class:falta-cor={multa.faltantes > 0} class:atencao-cor={multa.faltantes === 0}></div>
                 <span class="termometro-legenda">Total: {inteiro(multa.itens)}</span>
@@ -572,20 +591,14 @@
                 <div class="multa-linha">
                   <span class="multa-cor falta-cor" aria-hidden="true"></span>
                   <div>
-                    <span class="multa-nome">
-                      Faltantes
-                      <strong class="codigo" use:numeroAnimado={{ valor: multa.percentualFaltante, formatar: percentual }}></strong>
-                    </span>
+                    <span class="multa-nome">Faltantes</span>
                     <span class="multa-valor-linha">{moeda.format(multa.faltantes * VALOR_MULTA)}</span>
                   </div>
                 </div>
                 <div class="multa-linha">
                   <span class="multa-cor atencao-cor" aria-hidden="true"></span>
                   <div>
-                    <span class="multa-nome">
-                      Com troca
-                      <strong class="codigo" use:numeroAnimado={{ valor: multa.percentualTroca, formatar: percentual }}></strong>
-                    </span>
+                    <span class="multa-nome">Com troca</span>
                     <span class="multa-valor-linha">{moeda.format(multa.trocas * VALOR_MULTA)}</span>
                   </div>
                 </div>
@@ -964,7 +977,7 @@
 
   .multa-corpo {
     display: grid;
-    grid-template-columns: 78px 1fr;
+    grid-template-columns: 96px 1fr;
     gap: 16px;
     align-items: end;
   }
@@ -972,8 +985,37 @@
   /* Termômetro: o tubo sobe com o nível de multa em aberto; a base é faltante e o topo é troca */
   .termometro {
     display: grid;
-    justify-items: center;
+    justify-items: start;
     gap: 4px;
+  }
+
+  .termometro-corpo {
+    position: relative;
+    width: 30px;
+    height: 130px;
+  }
+
+  /* Percentuais ao lado do tubo, à altura de cada cor */
+  .termometro-percentual {
+    position: absolute;
+    left: 40px;
+    transform: translateY(50%);
+    font-family: var(--fonte-codigo);
+    font-size: 0.95rem;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .termometro-percentual strong {
+    font-weight: 700;
+  }
+
+  .falta-texto {
+    color: var(--falta);
+  }
+
+  .atencao-texto {
+    color: var(--atencao-texto);
   }
 
   .termometro-tubo {
@@ -1005,7 +1047,7 @@
   .termometro-bulbo {
     width: 40px;
     height: 40px;
-    margin-top: -6px;
+    margin: -6px 0 0 -5px;
     border: 2px solid var(--tinta-suave);
     border-radius: 50%;
   }
@@ -1031,9 +1073,6 @@
     gap: 6px;
   }
 
-  .multa-nome .codigo {
-    font-weight: 700;
-  }
 
   .multa-cor {
     width: 12px;
