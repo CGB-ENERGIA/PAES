@@ -581,7 +581,7 @@
                   percentualResolvidos={multa.percentualResolvidos}
                   descricao="{inteiro(multa.faltantes)} faltantes, {inteiro(multa.trocas)} com troca e {inteiro(multa.resolvidos)} resolvidos"
                 />
-                <span class="termometro-legenda">{inteiro(multa.representados)} itens</span>
+                <span class="termometro-legenda">{inteiro(multa.representados)} pendências</span>
               </div>
 
               <div class="multa-detalhes">

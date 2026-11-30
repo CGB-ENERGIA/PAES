@@ -226,14 +226,15 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
     446,
   );
 
-  // Situação dos itens: termômetro à esquerda, uma linha por situação à direita.
+  // Situação das pendências (não é o total inspecionado: só os itens que tiveram Faltante ou Troca).
+  // Termômetro à esquerda, uma linha por situação à direita.
   const topoSituacao = 502;
   cartao(ctx, MARGEM, topoSituacao, larguraUtil, 630);
-  rotulo(ctx, "Situação dos itens", MARGEM + 40, topoSituacao + 64);
+  rotulo(ctx, "Situação das pendências", MARGEM + 40, topoSituacao + 64);
   ctx.font = `500 28px ${FONTE.texto}`;
   ctx.fillStyle = COR.suave;
   ctx.textAlign = "right";
-  ctx.fillText(`${inteiro(representados * progresso)} itens no total`, LARGURA - MARGEM - 40, topoSituacao + 64);
+  ctx.fillText(`${inteiro(representados * progresso)} pendências registradas`, LARGURA - MARGEM - 40, topoSituacao + 64);
   ctx.fillStyle = COR.borda;
   ctx.fillRect(MARGEM + 40, topoSituacao + 92, larguraUtil - 80, 2);
 
