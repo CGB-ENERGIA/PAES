@@ -7,6 +7,7 @@
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { formatarData, moeda, normalizarTexto } from "../format";
+  import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
     ativo: boolean;
@@ -14,15 +15,40 @@
 
   let { ativo }: Props = $props();
 
+  // O que o usuário estava vendo: equipe aberta, filtros e painéis abertos. Volta igual ao recarregar.
+  const salvo = lerEstado("controle", {
+    equipeAberta: null as string | null,
+    mostrar: "abertas" as FiltroPendencias,
+    busca: "",
+    filtroProcesso: "",
+    filtroStatus: "" as "" | "troca" | "faltante",
+    filtroGrupo: "" as "" | "EPI" | "EPC",
+    valoresAbertos: [] as string[],
+    membrosAbertos: [] as string[],
+  });
+
   // Duas etapas: a lista de equipes e, só depois de entrar numa equipe, os membros e os itens dela.
-  let equipeAberta = $state<string | null>(null);
+  let equipeAberta = $state<string | null>(salvo.equipeAberta);
 
   // Filtros. "Mostrar", a busca e o processo valem nas duas etapas; situação e grupo, só dentro da equipe.
-  let mostrar = $state<FiltroPendencias>("abertas");
-  let busca = $state("");
-  let filtroProcesso = $state("");
-  let filtroStatus = $state<"" | "troca" | "faltante">("");
-  let filtroGrupo = $state<"" | "EPI" | "EPC">("");
+  let mostrar = $state<FiltroPendencias>(salvo.mostrar);
+  let busca = $state(salvo.busca);
+  let filtroProcesso = $state(salvo.filtroProcesso);
+  let filtroStatus = $state<"" | "troca" | "faltante">(salvo.filtroStatus);
+  let filtroGrupo = $state<"" | "EPI" | "EPC">(salvo.filtroGrupo);
+
+  $effect(() => {
+    guardarEstado("controle", {
+      equipeAberta,
+      mostrar,
+      busca,
+      filtroProcesso,
+      filtroStatus,
+      filtroGrupo,
+      valoresAbertos,
+      membrosAbertos,
+    });
+  });
 
   // Sempre carrega tudo e filtra aqui: assim cada linha mostra, ao mesmo tempo, o que está aberto e o que já foi resolvido.
   let pendencias = $state<Pendencia[]>([]);
@@ -164,7 +190,7 @@
   }
 
   // Painéis de valores abertos: "total", "total-equipe" e "equipe:<prefixo>".
-  let valoresAbertos = $state<string[]>([]);
+  let valoresAbertos = $state<string[]>(salvo.valoresAbertos);
 
   const valoresAberto = (id: string) => valoresAbertos.includes(id);
 
@@ -204,7 +230,7 @@
     itens: Pendencia[];
   }
 
-  let membrosAbertos = $state<string[]>([]);
+  let membrosAbertos = $state<string[]>(salvo.membrosAbertos);
 
   const gruposDaEquipe = $derived.by((): GrupoMembro[] => {
     const mapa = new Map<string, GrupoMembro>();

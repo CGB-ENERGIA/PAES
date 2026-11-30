@@ -5,6 +5,7 @@
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { sessao } from "../sessao.svelte";
+  import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
     ativo: boolean;
@@ -19,7 +20,12 @@
   let carregando = $state(false);
   let carregou = $state(false);
   let erro = $state<string | null>(null);
-  let busca = $state("");
+  const salvo = lerEstado("usuarios", { busca: "" });
+  let busca = $state(salvo.busca);
+
+  $effect(() => {
+    guardarEstado("usuarios", { busca });
+  });
 
   let modo = $state<Modo | null>(null);
   let salvando = $state(false);

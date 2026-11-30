@@ -15,6 +15,7 @@
   import { deslizarPainel, reduzirMovimento } from "./lib/actions/animar";
   import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, podeEditar, sessao } from "./lib/sessao.svelte";
   import { alternarTema, tema } from "./lib/tema.svelte";
+  import { guardarEstado, lerEstado } from "./lib/estado";
 
   type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios";
 
@@ -42,18 +43,85 @@
     else if (evento.key === "ArrowLeft") proxima = (atual - 1 + abas.length) % abas.length;
     else return;
     evento.preventDefault();
-    aba = abas[proxima].id;
+    irPara(abas[proxima].id);
     document.getElementById(`aba-${aba}`)?.focus();
   }
 
-  // A blitz de campo é registrada no app de campo (/campo/). Este painel é de consulta e gestão: abre no dashboard.
-  let aba = $state<Aba>("dashboard");
+  // A blitz de campo é registrada no app de campo (/campo/). Este painel é de consulta e gestão: abre no dashboard,
+  // ou na aba onde o usuário estava quando a página foi recarregada.
+  const abasValidas: Aba[] = ["materiais", "blitzes", "dashboard", "equipes", "controle", "usuarios"];
+  const abaSalva = lerEstado("aba", { aba: "dashboard" as string });
+  let aba = $state<Aba>(abasValidas.includes(abaSalva.aba as Aba) ? (abaSalva.aba as Aba) : "dashboard");
+
+  // Posição de rolagem de cada aba. Ao recarregar, a página volta para a rolagem da aba atual.
+  const rolagens = lerEstado("rolagem", {
+    dashboard: 0,
+    blitzes: 0,
+    controle: 0,
+    materiais: 0,
+    equipes: 0,
+    usuarios: 0,
+  });
+  let rolagemRestaurada = false;
+  // Cancela a restauração em curso. Enquanto existir, a rolagem não é gravada, para não salvar valores intermediários.
+  let cancelarRestauracao: (() => void) | null = null;
+  let rafRolagem = 0;
+
+  function salvarRolagem() {
+    if (cancelarRestauracao || sessao.estado !== "entrou") return;
+    rolagens[aba] = Math.round(window.scrollY);
+    guardarEstado("rolagem", rolagens);
+  }
+
+  function aoRolar() {
+    if (rafRolagem) return;
+    rafRolagem = requestAnimationFrame(() => {
+      rafRolagem = 0;
+      salvarRolagem();
+    });
+  }
+
+  // O conteúdo chega depois da troca de aba (dados da API), então a rolagem é reaplicada enquanto a página cresce.
+  // A tentativa termina em 5 s ou quando o usuário rola ou toca por conta própria.
+  function restaurarRolagem(y: number) {
+    cancelarRestauracao?.();
+    if (y <= 0) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const observador = new ResizeObserver(() => window.scrollTo(0, y));
+    const eventos = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    const encerrar = () => {
+      observador.disconnect();
+      clearTimeout(limite);
+      for (const evento of eventos) window.removeEventListener(evento, encerrar);
+      cancelarRestauracao = null;
+    };
+    const limite = setTimeout(encerrar, 5000);
+    for (const evento of eventos) window.addEventListener(evento, encerrar, { passive: true });
+    cancelarRestauracao = encerrar;
+    observador.observe(document.documentElement);
+    window.scrollTo(0, y);
+  }
+
+  // Troca de aba: guarda a rolagem da aba que sai e volta à rolagem salva da que entra.
+  function irPara(destino: Aba) {
+    if (destino === aba) return;
+    salvarRolagem();
+    aba = destino;
+    restaurarRolagem(rolagens[destino]);
+  }
   let listaAbas: HTMLElement | undefined = $state();
   let indicador: HTMLElement | undefined = $state();
   let posicaoAnterior = 0;
   let primeiraPintura = true;
 
   onMount(() => {
+    // A rolagem é restaurada pelo app, e não pelo navegador, que a aplicaria antes do conteúdo existir.
+    if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+    window.addEventListener("scroll", aoRolar, { passive: true });
+    window.addEventListener("pagehide", salvarRolagem);
+
     api
       .eu()
       .then(definirUsuario)
@@ -63,6 +131,25 @@
         if (guardado) definirUsuario(guardado);
         else encerrarSessaoLocal();
       });
+
+    return () => {
+      window.removeEventListener("scroll", aoRolar);
+      window.removeEventListener("pagehide", salvarRolagem);
+    };
+  });
+
+  // Ao entrar, volta à aba e à rolagem em que o usuário estava. Só a aba de proprietário exige o perfil.
+  $effect(() => {
+    if (sessao.estado !== "entrou") return;
+    if (aba === "usuarios" && !sessao.usuario?.proprietario) aba = "dashboard";
+    if (!rolagemRestaurada) {
+      rolagemRestaurada = true;
+      restaurarRolagem(rolagens[aba]);
+    }
+  });
+
+  $effect(() => {
+    guardarEstado("aba", { aba });
   });
 
   async function sair() {
@@ -138,7 +225,7 @@
               class:ativa={aba === item.id}
               aria-selected={aba === item.id}
               tabindex={aba === item.id ? 0 : -1}
-              onclick={() => (aba = item.id)}
+              onclick={() => irPara(item.id)}
               onkeydown={navegarAbas}
             >
               <span class="rotulo-longo">{item.rotulo}</span>
@@ -167,7 +254,7 @@
 
   <main class="conteudo">
     <div data-aba="dashboard" id="painel-dashboard" role="tabpanel" aria-labelledby="aba-dashboard" class:oculto={aba !== "dashboard"}>
-      <Dashboard ativo={aba === "dashboard"} abrirControle={() => (aba = "controle")} />
+      <Dashboard ativo={aba === "dashboard"} abrirControle={() => irPara("controle")} />
     </div>
     <div data-aba="blitzes" id="painel-blitzes" role="tabpanel" aria-labelledby="aba-blitzes" class:oculto={aba !== "blitzes"}>
       <Blitzes ativo={aba === "blitzes"} />

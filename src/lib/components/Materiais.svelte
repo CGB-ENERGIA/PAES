@@ -7,6 +7,7 @@
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
+  import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
     ativo: boolean;
@@ -25,11 +26,23 @@
   });
   let carregou = $state(false);
 
+  // Tipo, grupo e busca voltam como o usuário deixou. Um tipo que não existe mais é descartado.
+  const salvo = lerEstado("materiais", {
+    tipoId: "",
+    grupo: "Todos" as "Todos" | Grupo,
+    busca: "",
+    mostrarRemovidos: false,
+  });
+
   // Sem tipo escolhido, nenhum material é mostrado: a tela não presume um tipo de equipe.
-  let tipoId = $state("");
-  let grupo = $state<"Todos" | Grupo>("Todos");
-  let busca = $state("");
-  let mostrarRemovidos = $state(false);
+  let tipoId = $state(arquivo.tipos.some((tipo) => tipo.id === salvo.tipoId) ? salvo.tipoId : "");
+  let grupo = $state<"Todos" | Grupo>(salvo.grupo);
+  let busca = $state(salvo.busca);
+  let mostrarRemovidos = $state(salvo.mostrarRemovidos);
+
+  $effect(() => {
+    guardarEstado("materiais", { tipoId, grupo, busca, mostrarRemovidos });
+  });
 
   async function carregar() {
     try {

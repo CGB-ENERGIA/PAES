@@ -7,6 +7,7 @@
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
+  import { guardarEstado, lerEstado } from "../estado";
   import SeletorMes from "./SeletorMes.svelte";
 
   interface Props {
@@ -19,14 +20,25 @@
 
   type FiltroSituacao = "todas" | "pendencias" | "ok";
 
-  let mes = $state(mesHoje());
+  // Mês e filtros voltam como o usuário deixou ao recarregar a página.
+  const salvo = lerEstado("blitzes", {
+    mes: mesHoje(),
+    busca: "",
+    situacao: "todas" as FiltroSituacao,
+  });
+
+  let mes = $state(salvo.mes);
   let historico = $state<BlitzResumo[]>([]);
   let carregando = $state(false);
   let carregou = $state(false);
   let erro = $state<string | null>(null);
 
-  let busca = $state("");
-  let situacao = $state<FiltroSituacao>("todas");
+  let busca = $state(salvo.busca);
+  let situacao = $state<FiltroSituacao>(salvo.situacao);
+
+  $effect(() => {
+    guardarEstado("blitzes", { mes, busca, situacao });
+  });
 
   const termo = $derived(normalizarTexto(busca).trim());
 

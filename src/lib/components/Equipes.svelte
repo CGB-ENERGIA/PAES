@@ -6,6 +6,7 @@
   import { cascata, reduzirMovimento } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
+  import { guardarEstado, lerEstado } from "../estado";
   import Colaboradores from "./Colaboradores.svelte";
 
   interface Props {
@@ -45,22 +46,36 @@
     };
   }
 
+  // Filtros e colunas abertas voltam como o usuário deixou. O formulário em edição não é guardado.
+  const salvo = lerEstado("equipes", {
+    busca: "",
+    filtroProcesso: "",
+    filtroBase: "",
+    filtroStatus: "",
+    filtroTipo: "",
+    mostrarDetalhes: false,
+  });
+
   let equipes = $state<Equipe[]>([]);
   let carregando = $state(false);
   let salvando = $state(false);
   // Coordenador e gerência ficam recolhidos: a tabela já é larga, e a maioria das consultas não precisa deles.
-  let mostrarDetalhes = $state(false);
+  let mostrarDetalhes = $state(salvo.mostrarDetalhes);
 
   let formAberto = $state(false);
   let modoEdicao = $state(false);
   let rascunho = $state<Rascunho>(rascunhoVazio());
   let formulario: HTMLElement | undefined = $state();
 
-  let busca = $state("");
-  let filtroProcesso = $state("");
-  let filtroBase = $state("");
-  let filtroStatus = $state("");
-  let filtroTipo = $state("");
+  let busca = $state(salvo.busca);
+  let filtroProcesso = $state(salvo.filtroProcesso);
+  let filtroBase = $state(salvo.filtroBase);
+  let filtroStatus = $state(salvo.filtroStatus);
+  let filtroTipo = $state(salvo.filtroTipo);
+
+  $effect(() => {
+    guardarEstado("equipes", { busca, filtroProcesso, filtroBase, filtroStatus, filtroTipo, mostrarDetalhes });
+  });
 
   const bases = $derived(
     [...new Set(equipes.map((equipe) => equipe.base).filter((base): base is string => Boolean(base)))].sort(),

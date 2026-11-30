@@ -5,6 +5,7 @@
   import type { Dashboard, Materiais, RankingEquipe } from "../tipos";
   import { formatarMes, formatarData, formatarPercentual, mesHoje, normalizarTexto, numero } from "../format";
   import { barra, cascata, numeroAnimado } from "../actions/animar";
+  import { guardarEstado, lerEstado } from "../estado";
   import SeletorMes from "./SeletorMes.svelte";
 
   interface Props {
@@ -17,15 +18,27 @@
 
   const materiais = materiaisJson as Materiais;
 
-  let mes = $state(mesHoje());
+  // Mês, filtros e tabela expandida voltam como o usuário deixou ao recarregar a página.
+  const salvo = lerEstado("dashboard", {
+    mes: mesHoje(),
+    filtroProcesso: null as string | null,
+    busca: "",
+    mostrarTodas: false,
+  });
+
+  let mes = $state(salvo.mes);
   let dados = $state<Dashboard | null>(null);
   let erro = $state<string | null>(null);
   let carregando = $state(false);
 
   // Filtros da página: o processo vale para a tabela e para a lista de equipes sem blitz.
   // Nulo mostra todos; texto vazio é "Sem processo".
-  let filtroProcesso = $state<string | null>(null);
-  let busca = $state("");
+  let filtroProcesso = $state<string | null>(salvo.filtroProcesso);
+  let busca = $state(salvo.busca);
+
+  $effect(() => {
+    guardarEstado("dashboard", { mes, filtroProcesso, busca, mostrarTodas });
+  });
 
   const maxBlitzes = $derived(Math.max(1, ...(dados?.participantes.map((equipe) => equipe.blitzes) ?? [])));
   const maxPendencias = $derived(Math.max(1, ...(dados?.itensPendentes.map((item) => item.total) ?? [])));
@@ -103,7 +116,7 @@
 
   // A tabela mostra as primeiras equipes; o resto abre sob demanda para a página não ficar longa.
   const LINHAS_INICIAIS = 10;
-  let mostrarTodas = $state(false);
+  let mostrarTodas = $state(salvo.mostrarTodas);
 
   const participantesFiltrados = $derived((dados?.participantes ?? []).filter(passaFiltro));
   const participantesVisiveis = $derived(
