@@ -121,10 +121,12 @@
       percentualAberto: registrados > 0 ? (itens / registrados) * 100 : 0,
       // Dentro do nível, quanto é faltante (a base do termômetro) e quanto é troca (o topo).
       percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
+      percentualTroca: itens > 0 ? (trocas / itens) * 100 : 0,
     };
   });
 
   const inteiro = (valor: number) => numero.format(Math.round(valor));
+  const percentual = (valor: number) => `${Math.round(valor)}%`;
 
   const casaBusca = (p: Pendencia) =>
     termo === "" || normalizarTexto(`${p.prefixo} ${p.descricao} ${p.colaborador ?? ""}`).includes(termo);
@@ -557,7 +559,7 @@
                   </div>
                 </div>
                 <div class="termometro-bulbo" class:falta-cor={multa.faltantes > 0} class:atencao-cor={multa.faltantes === 0}></div>
-                <span class="termometro-legenda">{inteiro(multa.percentualAberto)}% em aberto</span>
+                <span class="termometro-legenda">Total: {inteiro(multa.itens)}</span>
               </div>
 
               <div class="multa-detalhes">
@@ -570,18 +572,22 @@
                 <div class="multa-linha">
                   <span class="multa-cor falta-cor" aria-hidden="true"></span>
                   <div>
-                    <span>Faltantes</span>
+                    <span class="multa-nome">
+                      Faltantes
+                      <strong class="codigo" use:numeroAnimado={{ valor: multa.percentualFaltante, formatar: percentual }}></strong>
+                    </span>
                     <span class="multa-valor-linha">{moeda.format(multa.faltantes * VALOR_MULTA)}</span>
                   </div>
-                  <strong class="codigo" use:numeroAnimado={{ valor: multa.faltantes, formatar: inteiro }}></strong>
                 </div>
                 <div class="multa-linha">
                   <span class="multa-cor atencao-cor" aria-hidden="true"></span>
                   <div>
-                    <span>Com troca</span>
+                    <span class="multa-nome">
+                      Com troca
+                      <strong class="codigo" use:numeroAnimado={{ valor: multa.percentualTroca, formatar: percentual }}></strong>
+                    </span>
                     <span class="multa-valor-linha">{moeda.format(multa.trocas * VALOR_MULTA)}</span>
                   </div>
-                  <strong class="codigo" use:numeroAnimado={{ valor: multa.trocas, formatar: inteiro }}></strong>
                 </div>
               </div>
             </div>
@@ -1013,10 +1019,20 @@
 
   .multa-linha {
     display: grid;
-    grid-template-columns: auto 1fr auto;
+    grid-template-columns: auto 1fr;
     align-items: center;
     gap: 10px;
     font-size: 0.92rem;
+  }
+
+  .multa-nome {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .multa-nome .codigo {
+    font-weight: 700;
   }
 
   .multa-cor {
