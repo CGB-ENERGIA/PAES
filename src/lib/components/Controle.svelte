@@ -326,11 +326,11 @@
   </span>
   <span class="metrica" class:zero={m.faltantes === 0}>
     <strong class="codigo">{m.faltantes}</strong><small>Faltante</small>
-    <span class="valor codigo" class:valor-zero={m.valorFaltante === 0}>{moeda.format(m.valorFaltante)}</span>
+    <span class="valor" class:valor-zero={m.valorFaltante === 0}>{m.valorFaltante === 0 ? "—" : moeda.format(m.valorFaltante)}</span>
   </span>
   <span class="metrica" class:zero={m.trocas === 0}>
     <strong class="codigo">{m.trocas}</strong><small>Troca</small>
-    <span class="valor codigo" class:valor-zero={m.valorTroca === 0}>{moeda.format(m.valorTroca)}</span>
+    <span class="valor" class:valor-zero={m.valorTroca === 0}>{m.valorTroca === 0 ? "—" : moeda.format(m.valorTroca)}</span>
   </span>
   <span class="metrica" class:zero={m.resolvidas === 0}>
     <strong class="codigo">{m.resolvidas}</strong><small>{m.resolvidas === 1 ? "resolvida" : "resolvidas"}</small>
@@ -376,7 +376,7 @@
                       {#each g.itens as l (l.itemId)}
                         <li>
                           <span class="valores-descricao">{l.descricao}</span>
-                          <span class="codigo texto-suave">{l.quantidade}×</span>
+                          <span class="codigo texto-suave">{l.semPreco ? `${l.quantidade}×` : `${l.quantidade}× ${moeda.format(l.valor / l.quantidade)}`}</span>
                           <span class="codigo">{l.semPreco ? "sem preço" : moeda.format(l.valor)}</span>
                         </li>
                       {/each}
@@ -603,6 +603,7 @@
                           <th>Material</th>
                           <th>Situação</th>
                           <th class="numerico">Qtd.</th>
+                          <th class="numerico">Valor</th>
                           <th>Blitz</th>
                           <th>Controle</th>
                         </tr>
@@ -627,6 +628,16 @@
                               {/if}
                             </td>
                             <td data-rotulo="Qtd." class="numerico codigo">{pendencia.quantidade}</td>
+                            <td data-rotulo="Valor" class="numerico valor-item">
+                              {#if pendencia.preco > 0}
+                                <strong>{moeda.format(pendencia.preco * pendencia.quantidade)}</strong>
+                                {#if pendencia.quantidade > 1}
+                                  <span class="texto-suave observacao">{moeda.format(pendencia.preco)} cada</span>
+                                {/if}
+                              {:else}
+                                <span class="texto-suave">sem preço</span>
+                              {/if}
+                            </td>
                             <td data-rotulo="Blitz">
                               <span class="codigo">{formatarData(pendencia.data)}</span>
                               {#if pendencia.inspetor}
@@ -841,16 +852,18 @@
 
   /* Valor em R$ do que está em aberto, logo abaixo da quantidade de Faltante e de Troca */
   .metrica .valor {
-    margin-top: 2px;
-    font-size: 0.78rem;
-    font-weight: 600;
+    margin-top: 3px;
+    font-size: 0.8rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    color: var(--tinta);
   }
 
   .metrica .valor-zero {
     font-weight: 400;
     color: var(--tinta-suave);
-    opacity: 0.7;
+    opacity: 0.6;
   }
 
   .metrica-data {
@@ -980,9 +993,27 @@
   }
 
   .valores-itens li > .codigo:last-child {
-    min-width: 84px;
+    min-width: 96px;
     text-align: right;
     white-space: nowrap;
+  }
+
+  /* Valores em R$ no corpo do texto, com algarismos de largura fixa, em vez da fonte de código */
+  .valores .codigo {
+    font-family: inherit;
+    font-size: inherit;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+
+  .valor-item {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .valor-item .observacao {
+    display: block;
   }
 
   .seta {
