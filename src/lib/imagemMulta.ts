@@ -335,7 +335,13 @@ async function carregarFontes() {
   );
 }
 
-const nomeArquivo = (extensao: string) => `multa-paes-${new Date().toISOString().slice(0, 10)}.${extensao}`;
+// Data e hora locais no nome (ex.: multa-paes-2026-11-30-1530.gif), para cada arquivo gerado ser fácil de achar.
+function nomeArquivo(extensao: string) {
+  const agora = new Date();
+  const dois = (valor: number) => String(valor).padStart(2, "0");
+  const data = `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`;
+  return `multa-paes-${data}-${dois(agora.getHours())}${dois(agora.getMinutes())}.${extensao}`;
+}
 
 export async function gerarImagem(dados: DadosMulta): Promise<File> {
   await carregarFontes();
