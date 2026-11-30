@@ -9,6 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
+  import { compartilharOuBaixar, gerarImagem, gerarVideo, videoDisponivel } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -24,6 +25,50 @@
   // Fecha a explicação ao clicar fora do bloco da multa ou ao apertar Esc.
   function cliqueFora(evento: MouseEvent) {
     if (multaAberta && !(evento.target as HTMLElement).closest(".multa")) multaAberta = false;
+  }
+
+  // Arte da multa para o WhatsApp. A imagem sai na hora; o vídeo leva uns segundos para gravar e,
+  // como o compartilhamento exige um toque recente, fica pronto para ser enviado com outro toque.
+  let gerandoArte = $state<"imagem" | "video" | null>(null);
+  let videoPronto = $state<File | null>(null);
+  const podeGravarVideo = videoDisponivel();
+
+  const dadosArte = () => ({
+    faltantes: multa.faltantes,
+    trocas: multa.trocas,
+    resolvidos: multa.resolvidos,
+    valorMulta: VALOR_MULTA,
+  });
+
+  async function entregar(arquivo: File, tipo: "imagem" | "video") {
+    const resultado = await compartilharOuBaixar(arquivo);
+    if (resultado === "baixado") {
+      mostrarAviso("ok", `${tipo === "imagem" ? "Imagem baixada" : "Vídeo baixado"}. Agora é só enviar no WhatsApp.`);
+    }
+  }
+
+  async function compartilharArte(tipo: "imagem" | "video") {
+    if (gerandoArte) return;
+    gerandoArte = tipo;
+    try {
+      if (tipo === "imagem") {
+        await entregar(await gerarImagem(dadosArte()), "imagem");
+      } else {
+        videoPronto = await gerarVideo(dadosArte());
+        mostrarAviso("ok", "Vídeo pronto. Toque em Enviar vídeo.");
+      }
+    } catch (falha) {
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível gerar o arquivo.");
+    } finally {
+      gerandoArte = null;
+    }
+  }
+
+  async function enviarVideo() {
+    if (!videoPronto) return;
+    const arquivo = videoPronto;
+    videoPronto = null;
+    await entregar(arquivo, "video");
   }
 
   function teclaMulta(evento: KeyboardEvent) {
@@ -590,6 +635,29 @@
               </div>
             </div>
 
+            <!-- Arte para o WhatsApp: imagem na hora; o vídeo é gravado e depois enviado com um toque -->
+            <div class="multa-acoes">
+              <button
+                type="button"
+                class="botao-secundario"
+                onclick={() => compartilharArte("imagem")}
+                disabled={gerandoArte !== null || !carregou}
+              >
+                {gerandoArte === "imagem" ? "Gerando..." : "Imagem"}
+              </button>
+              {#if videoPronto}
+                <button type="button" class="botao" onclick={enviarVideo}>Enviar vídeo</button>
+              {:else if podeGravarVideo}
+                <button
+                  type="button"
+                  class="botao-secundario"
+                  onclick={() => compartilharArte("video")}
+                  disabled={gerandoArte !== null || !carregou}
+                >
+                  {gerandoArte === "video" ? "Gravando..." : "Vídeo animado"}
+                </button>
+              {/if}
+            </div>
           </div>
         {/if}
       </div>
@@ -921,6 +989,15 @@
     border-radius: var(--raio);
     box-shadow: 0 8px 20px rgb(0 0 0 / 0.18);
     color: var(--tinta);
+  }
+
+  /* Botões da arte para o WhatsApp, lado a lado e dividindo a largura do painel */
+  .multa-acoes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--borda);
   }
 
   .multa-texto {
