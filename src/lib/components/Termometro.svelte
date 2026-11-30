@@ -33,9 +33,13 @@
   const alturaFaltante = $derived(altura * (percentualFaltante / 100));
   const yTopo = $derived(BASE - altura);
   const yFaltante = $derived(BASE - alturaFaltante);
-  // Rótulos centralizados em cada trecho de cor.
+  // Rótulos centralizados em cada trecho de cor. Quando o nível é baixo, os dois ficariam sobrepostos:
+  // nesse caso o rótulo de troca sobe para continuar legível.
+  const ESPACO_ENTRE_ROTULOS = 14;
   const yRotuloFaltante = $derived(BASE - alturaFaltante / 2);
-  const yRotuloTroca = $derived(BASE - (alturaFaltante + altura) / 2);
+  const yRotuloTroca = $derived(
+    Math.min(BASE - (alturaFaltante + altura) / 2, yRotuloFaltante - ESPACO_ENTRE_ROTULOS),
+  );
   const marcas = [25, 50, 75];
 </script>
 
