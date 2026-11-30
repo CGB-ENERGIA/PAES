@@ -77,23 +77,6 @@ function rotulo(ctx: CanvasRenderingContext2D, texto: string, x: number, y: numb
   if ("letterSpacing" in ctx) ctx.letterSpacing = "0px";
 }
 
-// Quebra o texto em linhas que cabem na largura.
-function quebrarTexto(ctx: CanvasRenderingContext2D, texto: string, largura: number): string[] {
-  const linhas: string[] = [];
-  let atual = "";
-  for (const palavra of texto.split(" ")) {
-    const tentativa = atual ? `${atual} ${palavra}` : palavra;
-    if (ctx.measureText(tentativa).width > largura && atual) {
-      linhas.push(atual);
-      atual = palavra;
-    } else {
-      atual = tentativa;
-    }
-  }
-  if (atual) linhas.push(atual);
-  return linhas;
-}
-
 // ---- Termômetro ----
 const TERMO = { cx: 214, topo: 662, base: 988, cyBulbo: 1048 };
 
@@ -305,13 +288,18 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
   ctx.font = `700 30px ${FONTE.texto}`;
   ctx.textAlign = "center";
   ctx.fillText("!", MARGEM + 58, topoRegra + 67);
+  // A regra fica numa linha só: a fonte diminui até o texto caber no cartão.
   ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
   ctx.fillStyle = COR.tinta;
-  ctx.font = `400 28px ${FONTE.texto}`;
   const regra = `A multa é de ${moeda.format(dados.valorMulta)} para cada item faltante ou pendente de troca.`;
-  const linhasRegra = quebrarTexto(ctx, regra, larguraUtil - 140).slice(0, 2);
-  const primeiraLinha = topoRegra + 56 - (linhasRegra.length - 1) * 18 + 10;
-  linhasRegra.forEach((texto, indice) => ctx.fillText(texto, MARGEM + 104, primeiraLinha + indice * 36));
+  const larguraRegra = larguraUtil - 140;
+  let tamanho = 28;
+  do {
+    ctx.font = `400 ${tamanho}px ${FONTE.texto}`;
+  } while (ctx.measureText(regra).width > larguraRegra && --tamanho > 18);
+  ctx.fillText(regra, MARGEM + 104, topoRegra + 57);
+  ctx.textBaseline = "alphabetic";
 
   // Rodapé.
   ctx.textAlign = "center";
