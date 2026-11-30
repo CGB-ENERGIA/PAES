@@ -286,7 +286,7 @@
 
     <label class="rotulo">
       Buscar material
-      <input type="search" bind:value={busca} disabled={!tipoId} placeholder="Ex.: capacete, luva, talabarte" />
+      <input type="search" bind:value={busca} disabled={!tipoId} placeholder="Ex.: luva, capacete" />
     </label>
   </div>
 

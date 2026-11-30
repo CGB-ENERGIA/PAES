@@ -116,7 +116,7 @@
     <div class="filtros-blitzes">
       <label class="rotulo">
         Buscar
-        <input type="search" bind:value={busca} placeholder="Equipe, colaborador ou material" />
+        <input type="search" bind:value={busca} placeholder="Equipe ou material" />
       </label>
       <label class="rotulo">
         Mostrar

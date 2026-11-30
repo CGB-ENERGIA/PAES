@@ -379,7 +379,7 @@
   <div class="filtros-equipe distancia">
     <label class="rotulo">
       Buscar
-      <input type="search" bind:value={busca} placeholder="Prefixo, nome ou responsável" />
+      <input type="search" bind:value={busca} placeholder="Prefixo ou responsável" />
     </label>
     <label class="rotulo">
       Processo

@@ -429,6 +429,10 @@
   {#if equipeAberta === null}
     <!-- Etapa 1: uma linha por equipe, com os mesmos quatro números do total -->
     <div class="filtros-controle">
+      <label class="rotulo campo-busca">
+        Buscar
+        <input type="search" bind:value={busca} placeholder="Equipe ou material" />
+      </label>
       <label class="rotulo">
         Mostrar
         <select bind:value={mostrar}>
@@ -436,10 +440,6 @@
           <option value="resolvidas">Resolvidas</option>
           <option value="todas">Todas</option>
         </select>
-      </label>
-      <label class="rotulo">
-        Buscar
-        <input type="search" bind:value={busca} placeholder="Equipe, colaborador ou material" />
       </label>
       <label class="rotulo">
         Processo
@@ -520,6 +520,10 @@
     </div>
 
     <div class="filtros-controle distancia">
+      <label class="rotulo campo-busca">
+        Buscar
+        <input type="search" bind:value={busca} placeholder="Nome ou material" />
+      </label>
       <label class="rotulo">
         Mostrar
         <select bind:value={mostrar}>
@@ -527,10 +531,6 @@
           <option value="resolvidas">Resolvidas</option>
           <option value="todas">Todas</option>
         </select>
-      </label>
-      <label class="rotulo">
-        Buscar
-        <input type="search" bind:value={busca} placeholder="Colaborador ou material" />
       </label>
       <label class="rotulo">
         Situação
@@ -699,10 +699,15 @@
     font-size: 0.95rem;
   }
 
+  /* Filtros em grade que se ajusta à largura; a busca ocupa a linha inteira para o texto do campo caber sem cortar */
   .filtros-controle {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
     gap: 14px;
+  }
+
+  .campo-busca {
+    grid-column: 1 / -1;
   }
 
   /* ---------- Quadro: cabeçalho de colunas, linha de total e uma linha por equipe ou membro ---------- */
