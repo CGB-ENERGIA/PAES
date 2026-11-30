@@ -7,7 +7,8 @@
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
-  import { colunaAnimada, numeroAnimado } from "../actions/animar";
+  import { numeroAnimado } from "../actions/animar";
+  import Termometro from "./Termometro.svelte";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -547,37 +548,15 @@
             </p>
 
             <div class="multa-corpo">
-              <div
-                class="termometro"
-                role="img"
-                aria-label="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
-              >
-                <div class="termometro-corpo">
-                  <div class="termometro-tubo">
-                    <div class="termometro-nivel" use:colunaAnimada={multa.percentualAberto}>
-                      <div class="falta-cor" style:flex-basis="{multa.percentualFaltante}%"></div>
-                      <div class="atencao-cor"></div>
-                    </div>
-                  </div>
-                  <!-- Cada percentual fica à altura do centro do seu trecho de cor -->
-                  {#if multa.faltantes > 0}
-                    <span
-                      class="termometro-percentual falta-texto"
-                      style:bottom={`${(multa.percentualAberto * multa.percentualFaltante) / 200}%`}
-                    >
-                      <strong use:numeroAnimado={{ valor: multa.percentualFaltante, formatar: percentual }}></strong>
-                    </span>
-                  {/if}
-                  {#if multa.trocas > 0}
-                    <span
-                      class="termometro-percentual atencao-texto"
-                      style:bottom={`${(multa.percentualAberto * (100 + multa.percentualFaltante)) / 200}%`}
-                    >
-                      <strong use:numeroAnimado={{ valor: multa.percentualTroca, formatar: percentual }}></strong>
-                    </span>
-                  {/if}
-                </div>
-                <div class="termometro-bulbo" class:falta-cor={multa.faltantes > 0} class:atencao-cor={multa.faltantes === 0}></div>
+              <div class="termometro">
+                <Termometro
+                  aberto={multa.percentualAberto}
+                  percentualFaltante={multa.percentualFaltante}
+                  percentualTroca={multa.percentualTroca}
+                  temFaltante={multa.faltantes > 0}
+                  temTroca={multa.trocas > 0}
+                  descricao="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
+                />
                 <span class="termometro-legenda">Total: {inteiro(multa.itens)}</span>
               </div>
 
@@ -977,7 +956,7 @@
 
   .multa-corpo {
     display: grid;
-    grid-template-columns: 96px 1fr;
+    grid-template-columns: 110px 1fr;
     gap: 16px;
     align-items: end;
   }
@@ -987,69 +966,6 @@
     display: grid;
     justify-items: start;
     gap: 4px;
-  }
-
-  .termometro-corpo {
-    position: relative;
-    width: 30px;
-    height: 130px;
-  }
-
-  /* Percentuais ao lado do tubo, à altura de cada cor */
-  .termometro-percentual {
-    position: absolute;
-    left: 40px;
-    transform: translateY(50%);
-    font-family: var(--fonte-codigo);
-    font-size: 0.95rem;
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .termometro-percentual strong {
-    font-weight: 700;
-  }
-
-  .falta-texto {
-    color: var(--falta);
-  }
-
-  .atencao-texto {
-    color: var(--atencao-texto);
-  }
-
-  .termometro-tubo {
-    position: relative;
-    width: 30px;
-    height: 130px;
-    background: var(--fundo);
-    border: 2px solid var(--tinta-suave);
-    border-bottom: 0;
-    border-radius: 15px 15px 0 0;
-    overflow: hidden;
-  }
-
-  .termometro-nivel {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 0;
-    display: flex;
-    flex-direction: column-reverse;
-  }
-
-  .termometro-nivel > div {
-    flex: 1 1 0;
-    min-height: 0;
-  }
-
-  .termometro-bulbo {
-    width: 40px;
-    height: 40px;
-    margin: -6px 0 0 -5px;
-    border: 2px solid var(--tinta-suave);
-    border-radius: 50%;
   }
 
   .termometro-legenda {

@@ -97,32 +97,6 @@ export function barra(node: HTMLElement, percentual: number) {
   };
 }
 
-// Coluna que sobe até a altura informada (0 a 100% do pai), como o mercúrio de um termômetro.
-export function colunaAnimada(node: HTMLElement, percentual: number) {
-  const animarPara = (valor: number, inicio: boolean) => {
-    gsap.killTweensOf(node);
-    if (reduzirMovimento()) {
-      node.style.height = `${valor}%`;
-      return;
-    }
-    gsap.fromTo(
-      node,
-      { height: inicio ? "0%" : node.style.height || "0%" },
-      { height: `${valor}%`, duration: inicio ? 1.2 : 0.6, delay: inicio ? 0.2 : 0, ease: "expo.out" },
-    );
-  };
-
-  animarPara(percentual, true);
-  return {
-    update(novo: number) {
-      animarPara(novo, false);
-    },
-    destroy() {
-      gsap.killTweensOf(node);
-    },
-  };
-}
-
 // Entrada de um aviso flutuante: desliza da lateral e aparece.
 export function entrarAviso(node: HTMLElement) {
   if (!reduzirMovimento()) {
