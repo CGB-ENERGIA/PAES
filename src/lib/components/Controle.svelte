@@ -7,7 +7,7 @@
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
-  import { barra, numeroAnimado } from "../actions/animar";
+  import { colunaAnimada, numeroAnimado } from "../actions/animar";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -93,23 +93,34 @@
 
   const termo = $derived(normalizarTexto(busca).trim());
 
-  // Multa: VALOR_MULTA por item faltante ou com troca em aberto, em todas as equipes (os filtros da tela não entram).
+  // Multa: VALOR_MULTA por item faltante ou com troca, em todas as equipes (os filtros da tela não entram).
+  // "Em aberto" são os itens ainda pendentes; "resolvidos" são as multas já tratadas.
   const multa = $derived.by(() => {
     let faltantes = 0;
     let trocas = 0;
+    let resolvidos = 0;
     for (const p of pendencias) {
-      if (p.resolvidaEm !== null) continue;
+      if (p.status !== "faltante" && p.status !== "troca") continue;
+      if (p.resolvidaEm !== null) {
+        resolvidos += 1;
+        continue;
+      }
       if (p.status === "faltante") faltantes += 1;
-      else if (p.status === "troca") trocas += 1;
+      else trocas += 1;
     }
     const itens = faltantes + trocas;
+    const registrados = itens + resolvidos;
     return {
       faltantes,
       trocas,
       itens,
+      resolvidos,
       total: itens * VALOR_MULTA,
+      valorResolvidos: resolvidos * VALOR_MULTA,
+      // Parte do termômetro preenchida: quanto da multa registrada ainda está em aberto.
+      percentualAberto: registrados > 0 ? (itens / registrados) * 100 : 0,
+      // Dentro do nível, quanto é faltante (a base do termômetro) e quanto é troca (o topo).
       percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
-      percentualTroca: itens > 0 ? (trocas / itens) * 100 : 0,
     };
   });
 
@@ -533,37 +544,58 @@
               A multa é de {moeda.format(VALOR_MULTA)} para cada item faltante ou pendente de troca.
             </p>
 
-            {#if multa.itens === 0}
-              <p class="multa-texto texto-suave">Não há itens faltantes ou com troca em aberto.</p>
-            {:else}
-              <div class="multa-total">
-                <span class="multa-total-rotulo">Total da multa em aberto</span>
-                <strong class="multa-total-valor" use:numeroAnimado={{ valor: multa.total, formatar: moeda.format }}></strong>
-                <span class="nota">{inteiro(multa.itens)} itens × {moeda.format(VALOR_MULTA)}</span>
-              </div>
-
+            <div class="multa-corpo">
               <div
-                class="trilho multa-trilho"
+                class="termometro"
                 role="img"
-                aria-label="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca"
+                aria-label="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca em aberto"
               >
-                <div class="multa-parte falta-cor" use:barra={multa.percentualFaltante}></div>
-                <div class="multa-parte atencao-cor" use:barra={multa.percentualTroca}></div>
+                <div class="termometro-tubo">
+                  <div class="termometro-nivel" use:colunaAnimada={multa.percentualAberto}>
+                    <div class="falta-cor" style:flex-basis="{multa.percentualFaltante}%"></div>
+                    <div class="atencao-cor"></div>
+                  </div>
+                </div>
+                <div class="termometro-bulbo" class:falta-cor={multa.faltantes > 0} class:atencao-cor={multa.faltantes === 0}></div>
+                <span class="termometro-legenda">{inteiro(multa.percentualAberto)}% em aberto</span>
               </div>
 
-              <div class="multa-linha">
-                <span class="multa-cor falta-cor" aria-hidden="true"></span>
-                <span>Faltantes</span>
-                <strong class="codigo" use:numeroAnimado={{ valor: multa.faltantes, formatar: inteiro }}></strong>
-                <span class="multa-valor-linha">{moeda.format(multa.faltantes * VALOR_MULTA)}</span>
+              <div class="multa-detalhes">
+                <div class="multa-total">
+                  <span class="multa-total-rotulo">Total em aberto</span>
+                  <strong class="multa-total-valor" use:numeroAnimado={{ valor: multa.total, formatar: moeda.format }}></strong>
+                  <span class="nota">{inteiro(multa.itens)} itens × {moeda.format(VALOR_MULTA)}</span>
+                </div>
+
+                <div class="multa-linha">
+                  <span class="multa-cor falta-cor" aria-hidden="true"></span>
+                  <div>
+                    <span>Faltantes</span>
+                    <span class="multa-valor-linha">{moeda.format(multa.faltantes * VALOR_MULTA)}</span>
+                  </div>
+                  <strong class="codigo" use:numeroAnimado={{ valor: multa.faltantes, formatar: inteiro }}></strong>
+                </div>
+                <div class="multa-linha">
+                  <span class="multa-cor atencao-cor" aria-hidden="true"></span>
+                  <div>
+                    <span>Com troca</span>
+                    <span class="multa-valor-linha">{moeda.format(multa.trocas * VALOR_MULTA)}</span>
+                  </div>
+                  <strong class="codigo" use:numeroAnimado={{ valor: multa.trocas, formatar: inteiro }}></strong>
+                </div>
               </div>
-              <div class="multa-linha">
-                <span class="multa-cor atencao-cor" aria-hidden="true"></span>
-                <span>Com troca</span>
-                <strong class="codigo" use:numeroAnimado={{ valor: multa.trocas, formatar: inteiro }}></strong>
-                <span class="multa-valor-linha">{moeda.format(multa.trocas * VALOR_MULTA)}</span>
+            </div>
+
+            <div class="multa-resolvidos">
+              <div>
+                <span class="multa-total-rotulo">Resolvidos</span>
+                <span class="nota">multas tratadas</span>
               </div>
-            {/if}
+              <div class="multa-resolvidos-valores">
+                <strong class="codigo" use:numeroAnimado={{ valor: multa.resolvidos, formatar: inteiro }}></strong>
+                <span class="multa-valor-linha" use:numeroAnimado={{ valor: multa.valorResolvidos, formatar: moeda.format }}></span>
+              </div>
+            </div>
           </div>
         {/if}
       </div>
@@ -924,22 +956,66 @@
     line-height: 1.15;
   }
 
-  /* Barra empilhada: faltantes e trocas, cada parte cresce ao abrir */
-  .multa-trilho {
-    display: flex;
-    height: 14px;
+  .multa-corpo {
+    display: grid;
+    grid-template-columns: 78px 1fr;
+    gap: 16px;
+    align-items: end;
   }
 
-  .multa-parte {
-    height: 100%;
-    width: 0;
+  /* Termômetro: o tubo sobe com o nível de multa em aberto; a base é faltante e o topo é troca */
+  .termometro {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+  }
+
+  .termometro-tubo {
+    position: relative;
+    width: 30px;
+    height: 130px;
+    background: var(--fundo);
+    border: 2px solid var(--tinta-suave);
+    border-bottom: 0;
+    border-radius: 15px 15px 0 0;
+    overflow: hidden;
+  }
+
+  .termometro-nivel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    display: flex;
+    flex-direction: column-reverse;
+  }
+
+  .termometro-nivel > div {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  .termometro-bulbo {
+    width: 40px;
+    height: 40px;
+    margin-top: -6px;
+    border: 2px solid var(--tinta-suave);
+    border-radius: 50%;
+  }
+
+  .termometro-legenda {
+    font-size: 0.78rem;
+    color: var(--tinta-suave);
+    text-align: center;
+    white-space: nowrap;
   }
 
   .multa-linha {
     display: grid;
-    grid-template-columns: auto 1fr auto auto;
+    grid-template-columns: auto 1fr auto;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
     font-size: 0.92rem;
   }
 
@@ -950,9 +1026,33 @@
   }
 
   .multa-valor-linha {
+    display: block;
     color: var(--tinta-suave);
     font-family: var(--fonte-codigo);
     font-size: 0.85rem;
+  }
+
+  /* Caixa de multas tratadas: verde, para mostrar o que já foi resolvido */
+  .multa-resolvidos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--ok-suave);
+    border: 1px solid var(--ok);
+    border-radius: var(--raio);
+    color: var(--ok-texto);
+  }
+
+  .multa-resolvidos .multa-total-rotulo {
+    color: var(--ok-texto);
+  }
+
+  .multa-resolvidos-valores {
+    display: grid;
+    justify-items: end;
+    font-size: 1.1rem;
   }
 
   .falta-cor {
