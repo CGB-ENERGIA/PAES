@@ -346,17 +346,7 @@ export async function gerarVideo(dados: DadosMulta): Promise<File> {
   return new File([new Blob(partes, { type: tipo })], nomeArquivo(formato.extensao), { type: tipo });
 }
 
-// No celular abre a folha de compartilhamento (WhatsApp aparece nela); no computador baixa o arquivo.
-export async function compartilharOuBaixar(arquivo: File): Promise<"compartilhado" | "baixado" | "cancelado"> {
-  if (navigator.canShare?.({ files: [arquivo] })) {
-    try {
-      await navigator.share({ files: [arquivo], title: "Multa PAES" });
-      return "compartilhado";
-    } catch (falha) {
-      if (falha instanceof DOMException && falha.name === "AbortError") return "cancelado";
-      // Outro erro de compartilhamento: cai para o download.
-    }
-  }
+function baixar(arquivo: File) {
   const url = URL.createObjectURL(arquivo);
   const link = document.createElement("a");
   link.href = url;
@@ -365,5 +355,18 @@ export async function compartilharOuBaixar(arquivo: File): Promise<"compartilhad
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return "baixado";
+}
+
+// Sempre salva o arquivo em Downloads. No celular (tela de toque) também abre a folha de compartilhamento,
+// onde aparece o WhatsApp; no computador fica só o download.
+export const ehCelular = () => matchMedia("(pointer: coarse)").matches;
+
+export async function salvarArquivo(arquivo: File): Promise<void> {
+  baixar(arquivo);
+  if (!ehCelular() || !navigator.canShare?.({ files: [arquivo] })) return;
+  try {
+    await navigator.share({ files: [arquivo], title: "Multa PAES" });
+  } catch {
+    // Compartilhamento cancelado ou recusado: o arquivo já está salvo em Downloads.
+  }
 }

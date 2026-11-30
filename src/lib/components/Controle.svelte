@@ -9,7 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
-  import { compartilharOuBaixar, gerarImagem, gerarVideo, videoDisponivel } from "../imagemMulta";
+  import { ehCelular, gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -41,10 +41,8 @@
   });
 
   async function entregar(arquivo: File, tipo: "imagem" | "video") {
-    const resultado = await compartilharOuBaixar(arquivo);
-    if (resultado === "baixado") {
-      mostrarAviso("ok", `${tipo === "imagem" ? "Imagem baixada" : "Vídeo baixado"}. Agora é só enviar no WhatsApp.`);
-    }
+    mostrarAviso("ok", `${tipo === "imagem" ? "Imagem salva" : "Vídeo salvo"} em Downloads: ${arquivo.name}`);
+    await salvarArquivo(arquivo);
   }
 
   async function compartilharArte(tipo: "imagem" | "video") {
@@ -54,8 +52,14 @@
       if (tipo === "imagem") {
         await entregar(await gerarImagem(dadosArte()), "imagem");
       } else {
-        videoPronto = await gerarVideo(dadosArte());
-        mostrarAviso("ok", "Vídeo pronto. Toque em Enviar vídeo.");
+        const video = await gerarVideo(dadosArte());
+        // No computador já salva; no celular espera o toque em "Enviar vídeo" para poder abrir o compartilhamento.
+        if (ehCelular()) {
+          videoPronto = video;
+          mostrarAviso("ok", "Vídeo pronto. Toque em Enviar vídeo.");
+        } else {
+          await entregar(video, "video");
+        }
       }
     } catch (falha) {
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível gerar o arquivo.");
