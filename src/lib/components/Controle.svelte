@@ -15,6 +15,9 @@
 
   let { ativo }: Props = $props();
 
+  // Multa fixa por item faltante ou com pendência de troca, só para exibição.
+  const VALOR_MULTA = 1000;
+
   // O que o usuário estava vendo: equipe aberta, filtros e painéis abertos. Volta igual ao recarregar.
   const salvo = lerEstado("controle", {
     equipeAberta: null as string | null,
@@ -476,6 +479,10 @@
           {/each}
         </select>
       </label>
+      <div class="multa" title="Multa por item faltante ou com pendência de troca">
+        <span class="multa-rotulo">Multa</span>
+        <span class="multa-valor">{moeda.format(VALOR_MULTA)}</span>
+      </div>
     </div>
 
     {#if carregando && !carregou}
@@ -734,6 +741,36 @@
 
   .campo-busca {
     grid-column: 1 / -1;
+  }
+
+  /* Valor da multa por item, em um bloco do mesmo tamanho dos campos de filtro */
+  .multa {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 62px;
+    padding: 8px 11px;
+    background: var(--superficie);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    cursor: help;
+  }
+
+  .multa-rotulo {
+    font-family: var(--fonte-titulo);
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--tinta-suave);
+  }
+
+  .multa-valor {
+    font-family: var(--fonte-codigo);
+    font-weight: 700;
+    font-size: 1.25rem;
+    line-height: 1;
   }
 
   /* ---------- Quadro: cabeçalho de colunas, linha de total e uma linha por equipe ou membro ---------- */
