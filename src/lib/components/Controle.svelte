@@ -6,7 +6,8 @@
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
-  import { formatarData, moeda, normalizarTexto } from "../format";
+  import { formatarData, moeda, normalizarTexto, numero } from "../format";
+  import { barra, numeroAnimado } from "../actions/animar";
   import { guardarEstado, lerEstado } from "../estado";
 
   interface Props {
@@ -91,6 +92,28 @@
   });
 
   const termo = $derived(normalizarTexto(busca).trim());
+
+  // Multa: VALOR_MULTA por item faltante ou com troca em aberto, em todas as equipes (os filtros da tela não entram).
+  const multa = $derived.by(() => {
+    let faltantes = 0;
+    let trocas = 0;
+    for (const p of pendencias) {
+      if (p.resolvidaEm !== null) continue;
+      if (p.status === "faltante") faltantes += 1;
+      else if (p.status === "troca") trocas += 1;
+    }
+    const itens = faltantes + trocas;
+    return {
+      faltantes,
+      trocas,
+      itens,
+      total: itens * VALOR_MULTA,
+      percentualFaltante: itens > 0 ? (faltantes / itens) * 100 : 0,
+      percentualTroca: itens > 0 ? (trocas / itens) * 100 : 0,
+    };
+  });
+
+  const inteiro = (valor: number) => numero.format(Math.round(valor));
 
   const casaBusca = (p: Pendencia) =>
     termo === "" || normalizarTexto(`${p.prefixo} ${p.descricao} ${p.colaborador ?? ""}`).includes(termo);
@@ -505,9 +528,43 @@
         </div>
         <span class="multa-valor">{moeda.format(VALOR_MULTA)}</span>
         {#if multaAberta}
-          <p id="explicacao-multa" class="multa-explicacao">
-            A multa é de {moeda.format(VALOR_MULTA)} para cada item faltante ou pendente de troca.
-          </p>
+          <div id="explicacao-multa" class="multa-explicacao">
+            <p class="multa-texto">
+              A multa é de {moeda.format(VALOR_MULTA)} para cada item faltante ou pendente de troca.
+            </p>
+
+            {#if multa.itens === 0}
+              <p class="multa-texto texto-suave">Não há itens faltantes ou com troca em aberto.</p>
+            {:else}
+              <div class="multa-total">
+                <span class="multa-total-rotulo">Total da multa em aberto</span>
+                <strong class="multa-total-valor" use:numeroAnimado={{ valor: multa.total, formatar: moeda.format }}></strong>
+                <span class="nota">{inteiro(multa.itens)} itens × {moeda.format(VALOR_MULTA)}</span>
+              </div>
+
+              <div
+                class="trilho multa-trilho"
+                role="img"
+                aria-label="{inteiro(multa.faltantes)} faltantes e {inteiro(multa.trocas)} com troca"
+              >
+                <div class="multa-parte falta-cor" use:barra={multa.percentualFaltante}></div>
+                <div class="multa-parte atencao-cor" use:barra={multa.percentualTroca}></div>
+              </div>
+
+              <div class="multa-linha">
+                <span class="multa-cor falta-cor" aria-hidden="true"></span>
+                <span>Faltantes</span>
+                <strong class="codigo" use:numeroAnimado={{ valor: multa.faltantes, formatar: inteiro }}></strong>
+                <span class="multa-valor-linha">{moeda.format(multa.faltantes * VALOR_MULTA)}</span>
+              </div>
+              <div class="multa-linha">
+                <span class="multa-cor atencao-cor" aria-hidden="true"></span>
+                <span>Com troca</span>
+                <strong class="codigo" use:numeroAnimado={{ valor: multa.trocas, formatar: inteiro }}></strong>
+                <span class="multa-valor-linha">{moeda.format(multa.trocas * VALOR_MULTA)}</span>
+              </div>
+            {/if}
+          </div>
         {/if}
       </div>
     </div>
@@ -828,17 +885,82 @@
     position: absolute;
     top: calc(100% + 6px);
     left: 0;
-    right: 0;
     z-index: 6;
-    margin: 0;
-    padding: 10px 12px;
+    width: min(340px, calc(100vw - 32px));
+    display: grid;
+    gap: 12px;
+    padding: 14px;
     background: var(--superficie);
     border: 1px solid var(--borda);
     border-radius: var(--raio);
     box-shadow: 0 8px 20px rgb(0 0 0 / 0.18);
+    color: var(--tinta);
+  }
+
+  .multa-texto {
+    margin: 0;
     font-size: 0.92rem;
     line-height: 1.45;
-    color: var(--tinta);
+  }
+
+  .multa-total {
+    display: grid;
+    gap: 2px;
+  }
+
+  .multa-total-rotulo {
+    font-family: var(--fonte-titulo);
+    font-weight: 600;
+    font-size: 0.85rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--tinta-suave);
+  }
+
+  .multa-total-valor {
+    font-family: var(--fonte-codigo);
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.15;
+  }
+
+  /* Barra empilhada: faltantes e trocas, cada parte cresce ao abrir */
+  .multa-trilho {
+    display: flex;
+    height: 14px;
+  }
+
+  .multa-parte {
+    height: 100%;
+    width: 0;
+  }
+
+  .multa-linha {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.92rem;
+  }
+
+  .multa-cor {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+
+  .multa-valor-linha {
+    color: var(--tinta-suave);
+    font-family: var(--fonte-codigo);
+    font-size: 0.85rem;
+  }
+
+  .falta-cor {
+    background: var(--falta);
+  }
+
+  .atencao-cor {
+    background: var(--atencao);
   }
 
   .multa-valor {
