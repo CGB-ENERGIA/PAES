@@ -17,6 +17,16 @@
 
   // Multa fixa por item faltante ou com pendência de troca, só para exibição.
   const VALOR_MULTA = 1000;
+  let multaAberta = $state(false);
+
+  // Fecha a explicação ao clicar fora do bloco da multa ou ao apertar Esc.
+  function cliqueFora(evento: MouseEvent) {
+    if (multaAberta && !(evento.target as HTMLElement).closest(".multa")) multaAberta = false;
+  }
+
+  function teclaMulta(evento: KeyboardEvent) {
+    if (multaAberta && evento.key === "Escape") multaAberta = false;
+  }
 
   // O que o usuário estava vendo: equipe aberta, filtros e painéis abertos. Volta igual ao recarregar.
   const salvo = lerEstado("controle", {
@@ -342,6 +352,8 @@
   };
 </script>
 
+<svelte:window onclick={cliqueFora} onkeydown={teclaMulta} />
+
 {#snippet seta(direcao: "voltar" | "avancar")}
   <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
     <path d={direcao === "voltar" ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} />
@@ -479,9 +491,24 @@
           {/each}
         </select>
       </label>
-      <div class="multa" title="Multa por item faltante ou com pendência de troca">
-        <span class="multa-rotulo">Multa</span>
+      <div class="multa">
+        <div class="multa-topo">
+          <span class="multa-rotulo">Multa</span>
+          <button
+            type="button"
+            class="multa-ajuda"
+            aria-label="Como funciona a multa"
+            aria-expanded={multaAberta}
+            aria-controls="explicacao-multa"
+            onclick={() => (multaAberta = !multaAberta)}
+          >?</button>
+        </div>
         <span class="multa-valor">{moeda.format(VALOR_MULTA)}</span>
+        {#if multaAberta}
+          <p id="explicacao-multa" class="multa-explicacao">
+            A multa é de {moeda.format(VALOR_MULTA)} para cada item faltante ou pendente de troca.
+          </p>
+        {/if}
       </div>
     </div>
 
@@ -745,6 +772,7 @@
 
   /* Valor da multa por item, em um bloco do mesmo tamanho dos campos de filtro */
   .multa {
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -754,7 +782,13 @@
     background: var(--superficie);
     border: 1px solid var(--borda);
     border-radius: var(--raio);
-    cursor: help;
+  }
+
+  .multa-topo {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
   }
 
   .multa-rotulo {
@@ -764,6 +798,47 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--tinta-suave);
+  }
+
+  .multa-ajuda {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid var(--tinta-suave);
+    border-radius: 50%;
+    color: var(--tinta-suave);
+    font-family: var(--fonte-codigo);
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .multa-ajuda:hover,
+  .multa-ajuda[aria-expanded="true"] {
+    color: var(--tinta);
+    border-color: var(--tinta);
+  }
+
+  /* Explicação aberta ao clicar no "?"; fica sobre a linha de filtros, sem empurrar o conteúdo */
+  .multa-explicacao {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    z-index: 6;
+    margin: 0;
+    padding: 10px 12px;
+    background: var(--superficie);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.18);
+    font-size: 0.92rem;
+    line-height: 1.45;
+    color: var(--tinta);
   }
 
   .multa-valor {
