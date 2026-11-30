@@ -593,7 +593,7 @@
             </div>
 
             <div class="multa-resolvidos">
-              <div>
+              <div class="multa-resolvidos-texto">
                 <span class="multa-total-rotulo">Resolvidos</span>
                 <span class="nota">multas tratadas</span>
               </div>
@@ -1063,6 +1063,15 @@
 
   .multa-resolvidos .multa-total-rotulo {
     color: var(--ok-texto);
+  }
+
+  /* "Resolvidos" e "multas tratadas" ficam numa linha só */
+  .multa-resolvidos-texto {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: nowrap;
+    gap: 6px;
+    white-space: nowrap;
   }
 
   .multa-resolvidos-valores {
