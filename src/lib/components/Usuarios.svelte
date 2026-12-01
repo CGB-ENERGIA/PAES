@@ -1,8 +1,9 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { api } from "../api";
   import type { UsuarioGerenciado } from "../tipos";
   import { formatarData, normalizarTexto } from "../format";
-  import { cascata } from "../actions/animar";
+  import { cascata, reduzirMovimento } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { sessao } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
@@ -68,7 +69,11 @@
     mostrarAviso("erro", falha instanceof Error ? falha.message : padrao);
   }
 
-  function abrir(novoModo: Modo) {
+  // O formulário abre acima da tabela. Quem clicou numa linha lá embaixo não o via, então a tela sobe até ele.
+  let formulario: HTMLFormElement | undefined = $state();
+  let caixaSenha: HTMLElement | undefined = $state();
+
+  async function abrir(novoModo: Modo) {
     modo = novoModo;
     senha = "";
     mostrarSenha = false;
@@ -81,6 +86,9 @@
       login = novoModo.usuario.login;
       perfil = novoModo.usuario.admin ? "admin" : "usuario";
     }
+    await tick();
+    formulario?.scrollIntoView({ behavior: reduzirMovimento() ? "auto" : "smooth", block: "start" });
+    formulario?.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
   }
 
   function fechar() {
@@ -121,6 +129,9 @@
       const resposta = await api.redefinirSenha(usuario.id, { gerar: true });
       if (resposta.senha) senhaGerada = { nome: usuario.nome, senha: resposta.senha };
       fechar();
+      // A senha aparece acima da tabela: leva a tela até ela para não passar despercebida.
+      await tick();
+      caixaSenha?.scrollIntoView({ behavior: reduzirMovimento() ? "auto" : "smooth", block: "start" });
     } catch (falha) {
       mostrarFalha(falha, "Não foi possível gerar a senha.");
     } finally {
@@ -195,7 +206,7 @@
   {/if}
 
   {#if senhaGerada}
-    <div class="senha-gerada painel-interno" role="status">
+    <div class="senha-gerada painel-interno" role="status" bind:this={caixaSenha}>
       <div>
         <strong>Nova senha de {senhaGerada.nome}</strong>
         <p class="texto-suave">Anote ou copie agora: ela não aparece de novo.</p>
@@ -209,7 +220,7 @@
   {/if}
 
   {#if modo}
-    <form class="formulario-usuario painel-interno" onsubmit={salvar} novalidate>
+    <form class="formulario-usuario painel-interno" onsubmit={salvar} novalidate bind:this={formulario}>
       <h3>
         {#if modo.tipo === "novo"}Novo usuário
         {:else if modo.tipo === "editar"}Editar {modo.usuario.nome}
@@ -396,6 +407,8 @@
 
   .formulario-usuario,
   .senha-gerada {
+    /* Margem para o cabeçalho fixo não cobrir o formulário quando a tela sobe até ele */
+    scroll-margin-top: 76px;
     display: flex;
     flex-direction: column;
     gap: 14px;
