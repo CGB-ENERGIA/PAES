@@ -43,6 +43,7 @@ import {
 } from "./auth";
 import { db } from "./db";
 import { ErroValidacao } from "./erros";
+import { semRepetidas } from "./pendencias";
 import {
   atualizarItem,
   catalogoParaCampo,
@@ -1188,7 +1189,8 @@ async function carregarPendencias(): Promise<Pendencia[]> {
     });
   }
 
-  return pendencias.sort(
+  // A mesma pendência vista em blitz diferentes da equipe conta uma vez só (ver server/pendencias.ts).
+  return semRepetidas(pendencias).sort(
     (a, b) =>
       b.data.localeCompare(a.data) ||
       a.prefixo.localeCompare(b.prefixo) ||
