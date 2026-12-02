@@ -155,8 +155,14 @@
 
   const inteiro = (valor: number) => numero.format(Math.round(valor));
 
-  const casaBusca = (p: Pendencia) =>
-    termo === "" || normalizarTexto(`${p.prefixo} ${p.descricao} ${p.colaborador ?? ""}`).includes(termo);
+  // A busca vale para equipe, colaborador e material. Cada palavra digitada precisa aparecer, em qualquer ordem:
+  // "jackson souza" encontra "Jackson Kentelly Marculino de Souza".
+  const palavras = $derived(termo.split(/\s+/).filter(Boolean));
+  const contemPalavras = (texto: string) => {
+    const normalizado = normalizarTexto(texto);
+    return palavras.every((palavra) => normalizado.includes(palavra));
+  };
+  const casaBusca = (p: Pendencia) => contemPalavras(`${p.prefixo} ${p.descricao} ${p.colaborador ?? ""}`);
 
   const aberta = (p: Pendencia) => p.resolvidaEm === null;
 
@@ -279,6 +285,8 @@
     prefixo: string;
     processo: string | null;
     ultimaData: string;
+    // Colaboradores cujo nome casou com a busca, para a linha mostrar por que a equipe apareceu.
+    encontrados: string[];
   }
 
   const equipes = $derived.by((): ResumoEquipe[] => {
@@ -286,9 +294,13 @@
     for (const p of pendencias) {
       if (filtroProcesso && p.processo !== filtroProcesso) continue;
       if (!casaBusca(p)) continue;
-      const resumo = mapa.get(p.prefixo) ?? { ...zerar(), prefixo: p.prefixo, processo: p.processo, ultimaData: "" };
+      const resumo =
+        mapa.get(p.prefixo) ?? { ...zerar(), prefixo: p.prefixo, processo: p.processo, ultimaData: "", encontrados: [] };
       contar(resumo, p);
       if (p.data > resumo.ultimaData) resumo.ultimaData = p.data;
+      if (palavras.length > 0 && p.colaborador && contemPalavras(p.colaborador) && !resumo.encontrados.includes(p.colaborador)) {
+        resumo.encontrados.push(p.colaborador);
+      }
       mapa.set(p.prefixo, resumo);
     }
     return [...mapa.values()]
@@ -534,8 +546,8 @@
     <!-- Etapa 1: uma linha por equipe, com os mesmos quatro números do total -->
     <div class="filtros-controle">
       <label class="rotulo campo-busca">
-        Buscar
-        <input type="search" bind:value={busca} placeholder="Equipe ou material" />
+        Buscar equipe, colaborador ou material
+        <input type="search" bind:value={busca} placeholder="Digite um nome" />
       </label>
       <label class="rotulo">
         Mostrar
@@ -675,6 +687,13 @@
                   {#if equipe.processo}
                     <span class="chip">{equipe.processo}</span>
                   {/if}
+                  {#if equipe.encontrados.length > 0}
+                    <span class="texto-suave">
+                      {equipe.encontrados.slice(0, 3).join(", ")}{equipe.encontrados.length > 3
+                        ? ` e mais ${equipe.encontrados.length - 3}`
+                        : ""}
+                    </span>
+                  {/if}
                 </span>
                 {@render numeros(equipe)}
                 <span class="metrica-data codigo texto-suave">{formatarData(equipe.ultimaData)}</span>
@@ -711,8 +730,8 @@
 
     <div class="filtros-controle distancia">
       <label class="rotulo campo-busca">
-        Buscar
-        <input type="search" bind:value={busca} placeholder="Nome ou material" />
+        Buscar colaborador ou material
+        <input type="search" bind:value={busca} placeholder="Digite um nome" />
       </label>
       <label class="rotulo">
         Mostrar
