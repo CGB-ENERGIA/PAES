@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import * as XLSX from "xlsx";
 import {
   ESCOPOS,
+  GRUPOS_EQUIPE,
   FOTO_TAMANHO_MAXIMO,
   FOTOS_MAXIMO,
   FOTOS_MINIMO,
@@ -122,7 +123,26 @@ async function lerJson<T = Record<string, unknown>>(req: Request): Promise<T> {
 
 // ---------- Equipes ----------
 
-const COLUNAS_EQUIPE = "prefixo, nome, responsavel, supervisor, coordenador, gerencia, base, processo, status, tipo_id";
+const COLUNAS_EQUIPE_BASE = "prefixo, nome, responsavel, supervisor, coordenador, gerencia, base, processo, status, tipo_id";
+
+// A coluna grupo vem da migração 20261209100000_grupo_spot_construcao_spot.sql. Enquanto ela não rodou, o cadastro
+// continua funcionando sem o grupo: a leitura e a gravação tentam com a coluna e, se o banco não a tem, repetem sem ela.
+// Depois de uma falha a coluna só é tentada de novo após alguns segundos, para a migração passar a valer sem reiniciar.
+const ESPERA_SEM_COLUNA_GRUPO_MS = 30_000;
+let semColunaGrupoAte = 0;
+const usarColunaGrupo = () => Date.now() >= semColunaGrupoAte;
+const colunasEquipe = (comGrupo: boolean) => (comGrupo ? `${COLUNAS_EQUIPE_BASE}, grupo` : COLUNAS_EQUIPE_BASE);
+
+function semGrupoNoBanco(erro: { code?: string } | null): boolean {
+  if (!colunaAusente(erro)) return false;
+  semColunaGrupoAte = Date.now() + ESPERA_SEM_COLUNA_GRUPO_MS;
+  return true;
+}
+
+function retirarGrupo<T extends { grupo?: unknown }>(dados: T): Omit<T, "grupo"> {
+  const { grupo: _grupo, ...resto } = dados;
+  return resto;
+}
 
 interface LinhaEquipe {
   prefixo: string;
@@ -133,6 +153,7 @@ interface LinhaEquipe {
   gerencia: string | null;
   base: string | null;
   processo: string | null;
+  grupo?: string | null;
   status: "ativo" | "inativo";
   tipo_id: string | null;
 }
@@ -147,9 +168,19 @@ function paraEquipe(linha: LinhaEquipe): Equipe {
     gerencia: linha.gerencia,
     base: linha.base,
     processo: linha.processo,
+    grupo: linha.grupo ?? null,
     status: linha.status,
     tipoId: linha.tipo_id,
   };
+}
+
+// Grupo opcional: vazio vira nulo; só vale um dos grupos conhecidos (SPOT), sem diferenciar maiúscula.
+function validarGrupo(valor: unknown): string | null {
+  const texto = textoOpcional(valor, "Grupo", 40);
+  if (texto === null) return null;
+  const conhecido = GRUPOS_EQUIPE.find((grupo) => grupo.toLowerCase() === texto.toLowerCase());
+  if (!conhecido) throw new ErroValidacao(`Grupo inválido. Use: ${GRUPOS_EQUIPE.join(", ")}.`);
+  return conhecido;
 }
 
 // Texto opcional: vazio vira nulo. Recusa valores acima do limite.
@@ -170,6 +201,8 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
   const status = corpo.status === undefined ? "ativo" : corpo.status;
   if (status !== "ativo" && status !== "inativo") throw new ErroValidacao("Status inválido.");
   const tipoId = corpo.tipoId === undefined || corpo.tipoId === null || corpo.tipoId === "" ? null : validarTipo(corpo.tipoId);
+  // O grupo só entra nos dados quando veio no corpo: uma planilha sem a coluna Grupo não apaga o grupo das equipes.
+  const grupo = corpo.grupo === undefined ? {} : { grupo: validarGrupo(corpo.grupo) };
   return {
     nome: textoOpcional(corpo.nome, "Nome", 120),
     responsavel: textoOpcional(corpo.responsavel, "Responsável", 120),
@@ -180,13 +213,16 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
     processo,
     status,
     tipo_id: tipoId,
+    ...grupo,
   };
 }
 
 async function listarEquipes(): Promise<Equipe[]> {
-  const { data, error } = await db.from("equipes").select(COLUNAS_EQUIPE).order("prefixo");
-  if (error) throw error;
-  return data.map(paraEquipe);
+  const consultar = (comGrupo: boolean) => db.from("equipes").select(colunasEquipe(comGrupo)).order("prefixo");
+  let resultado = await consultar(usarColunaGrupo());
+  if (semGrupoNoBanco(resultado.error)) resultado = await consultar(false);
+  if (resultado.error) throw resultado.error;
+  return (resultado.data as unknown as LinhaEquipe[]).map(paraEquipe);
 }
 
 // ---------- Exportação e importação do cadastro de equipes ----------
@@ -204,6 +240,7 @@ const COLUNAS_PLANILHA = [
   "Gerência",
   "Base",
   "Processo",
+  "Grupo",
   "Tipo de equipe",
   "Status",
 ] as const;
@@ -218,6 +255,7 @@ function equipeParaLinha(equipe: Equipe): Record<(typeof COLUNAS_PLANILHA)[numbe
     Gerência: equipe.gerencia ?? "",
     Base: equipe.base ?? "",
     Processo: equipe.processo ?? "",
+    Grupo: equipe.grupo ?? "",
     "Tipo de equipe": equipe.tipoId ? (nomeTipoPorId.get(equipe.tipoId) ?? equipe.tipoId) : "",
     Status: equipe.status === "inativo" ? "Inativa" : "Ativa",
   };
@@ -252,6 +290,7 @@ const CABECALHOS_ACEITOS: Record<string, string> = {
   gerencia: "Gerência",
   base: "Base",
   processo: "Processo",
+  grupo: "Grupo",
   tipo: "Tipo de equipe",
   "tipo de equipe": "Tipo de equipe",
   status: "Status",
@@ -368,6 +407,8 @@ async function importarEquipes(req: Request): Promise<Response> {
         gerencia: linha.Gerência,
         base: linha.Base,
         processo: linha.Processo,
+        // Sem a coluna Grupo na planilha, o grupo das equipes não muda.
+        grupo: linha.Grupo,
         status,
         tipoId,
       });
@@ -387,7 +428,10 @@ async function importarEquipes(req: Request): Promise<Response> {
 
   for (let inicio = 0; inicio < registros.length; inicio += TAMANHO_LOTE_IMPORTACAO) {
     const lote = registros.slice(inicio, inicio + TAMANHO_LOTE_IMPORTACAO);
-    const { error } = await db.from("equipes").upsert(lote, { onConflict: "prefixo" });
+    let { error } = await db.from("equipes").upsert(usarColunaGrupo() ? lote : lote.map(retirarGrupo), { onConflict: "prefixo" });
+    if (semGrupoNoBanco(error)) {
+      ({ error } = await db.from("equipes").upsert(lote.map(retirarGrupo), { onConflict: "prefixo" }));
+    }
     if (error) throw error;
   }
 
@@ -588,23 +632,35 @@ function limitarEnviosCampo(req: Request) {
 async function criarEquipe(corpo: Record<string, unknown>): Promise<Response> {
   const prefixo = normalizarPrefixo(corpo.prefixo);
   const dados = validarDadosEquipe(corpo);
-  const { data, error } = await db.from("equipes").insert({ prefixo, ...dados }).select(COLUNAS_EQUIPE).single();
+  const inserir = (comGrupo: boolean) =>
+    db
+      .from("equipes")
+      .insert({ prefixo, ...(comGrupo ? dados : retirarGrupo(dados)) })
+      .select(colunasEquipe(comGrupo))
+      .single();
+  let resultado = await inserir(usarColunaGrupo());
+  if (semGrupoNoBanco(resultado.error)) resultado = await inserir(false);
+  const { data, error } = resultado;
   if (error?.code === "23505") throw new ErroValidacao(`A equipe ${prefixo} já está cadastrada.`, 409);
   if (error) throw error;
-  return resposta(paraEquipe(data), 201);
+  return resposta(paraEquipe(data as unknown as LinhaEquipe), 201);
 }
 
 // Substitui os campos editáveis da equipe. Os campos não enviados ficam vazios.
 async function atualizarEquipe(prefixoAtual: string, corpo: Record<string, unknown>): Promise<Response> {
   const dados = validarDadosEquipe(corpo);
-  const { data, error } = await db
-    .from("equipes")
-    .update(dados)
-    .eq("prefixo", prefixoAtual)
-    .select(COLUNAS_EQUIPE);
+  const atualizar = (comGrupo: boolean) =>
+    db
+      .from("equipes")
+      .update(comGrupo ? dados : retirarGrupo(dados))
+      .eq("prefixo", prefixoAtual)
+      .select(colunasEquipe(comGrupo));
+  let resultado = await atualizar(usarColunaGrupo());
+  if (semGrupoNoBanco(resultado.error)) resultado = await atualizar(false);
+  const { data, error } = resultado;
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Equipe não encontrada.", 404);
-  return resposta(paraEquipe(data[0]));
+  return resposta(paraEquipe((data as unknown as LinhaEquipe[])[0]));
 }
 
 async function removerEquipe(prefixo: string): Promise<Response> {

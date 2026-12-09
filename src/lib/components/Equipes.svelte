@@ -1,7 +1,8 @@
 <script lang="ts">
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
-  import { PROCESSOS } from "../compartilhado";
+  import { GRUPOS_EQUIPE, PROCESSOS } from "../compartilhado";
+  import { definirGrupos } from "../grupos.svelte";
   import type { DadosEquipe, Equipe, Materiais, StatusEquipe } from "../tipos";
   import { cascata, reduzirMovimento } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
@@ -27,6 +28,7 @@
     gerencia: string;
     base: string;
     processo: string;
+    grupo: string;
     status: StatusEquipe;
     tipoId: string;
   }
@@ -41,6 +43,7 @@
       gerencia: "",
       base: "",
       processo: "",
+      grupo: "",
       status: "ativo",
       tipoId: "",
     };
@@ -50,6 +53,7 @@
   const salvo = lerEstado("equipes", {
     busca: "",
     filtroProcesso: "",
+    filtroGrupo: "",
     filtroBase: "",
     filtroStatus: "",
     filtroTipo: "",
@@ -69,12 +73,13 @@
 
   let busca = $state(salvo.busca);
   let filtroProcesso = $state(salvo.filtroProcesso);
+  let filtroGrupo = $state(salvo.filtroGrupo);
   let filtroBase = $state(salvo.filtroBase);
   let filtroStatus = $state(salvo.filtroStatus);
   let filtroTipo = $state(salvo.filtroTipo);
 
   $effect(() => {
-    guardarEstado("equipes", { busca, filtroProcesso, filtroBase, filtroStatus, filtroTipo, mostrarDetalhes });
+    guardarEstado("equipes", { busca, filtroProcesso, filtroGrupo, filtroBase, filtroStatus, filtroTipo, mostrarDetalhes });
   });
 
   const bases = $derived(
@@ -93,6 +98,7 @@
         return false;
       }
       if (filtroProcesso && equipe.processo !== filtroProcesso) return false;
+      if (filtroGrupo === "sem" ? equipe.grupo : filtroGrupo && equipe.grupo !== filtroGrupo) return false;
       if (filtroBase && equipe.base !== filtroBase) return false;
       if (filtroStatus && equipe.status !== filtroStatus) return false;
       if (filtroTipo === "sem") return !equipe.tipoId;
@@ -118,6 +124,7 @@
     carregando = true;
     try {
       equipes = await api.equipes();
+      definirGrupos(equipes);
     } catch (falha) {
       mostrarErro(falha);
     } finally {
@@ -141,6 +148,7 @@
       gerencia: equipe.gerencia ?? "",
       base: equipe.base ?? "",
       processo: equipe.processo ?? "",
+      grupo: equipe.grupo ?? "",
       status: equipe.status,
       tipoId: equipe.tipoId ?? "",
     };
@@ -170,6 +178,7 @@
       gerencia: texto(rascunho.gerencia),
       base: texto(rascunho.base),
       processo: texto(rascunho.processo),
+      grupo: texto(rascunho.grupo),
       status: rascunho.status,
       tipoId: rascunho.tipoId || null,
     };
@@ -365,6 +374,15 @@
           </select>
         </label>
         <label class="rotulo">
+          Grupo
+          <select bind:value={rascunho.grupo}>
+            <option value="">Sem grupo</option>
+            {#each GRUPOS_EQUIPE as grupo (grupo)}
+              <option value={grupo}>{grupo}</option>
+            {/each}
+          </select>
+        </label>
+        <label class="rotulo">
           Tipo de equipe
           <select bind:value={rascunho.tipoId}>
             <option value="">Sem tipo</option>
@@ -403,6 +421,16 @@
         {#each PROCESSOS as processo (processo)}
           <option value={processo}>{processo}</option>
         {/each}
+      </select>
+    </label>
+    <label class="rotulo">
+      Grupo
+      <select bind:value={filtroGrupo}>
+        <option value="">Todos</option>
+        {#each GRUPOS_EQUIPE as grupo (grupo)}
+          <option value={grupo}>{grupo}</option>
+        {/each}
+        <option value="sem">Sem grupo</option>
       </select>
     </label>
     <label class="rotulo">
@@ -455,10 +483,15 @@
           {/if}
         </tr>
       </thead>
-      <tbody use:cascata={`${busca}|${filtroProcesso}|${filtroBase}|${filtroTipo}|${filtroStatus}|${equipes.length}`}>
+      <tbody use:cascata={`${busca}|${filtroProcesso}|${filtroGrupo}|${filtroBase}|${filtroTipo}|${filtroStatus}|${equipes.length}`}>
         {#each filtradas as equipe (equipe.prefixo)}
           <tr>
-            <td class="titulo-cartao nao-quebrar"><strong class="codigo">{equipe.prefixo}</strong></td>
+            <td class="titulo-cartao nao-quebrar">
+              <strong class="codigo">{equipe.prefixo}</strong>
+              {#if equipe.grupo}
+                <span class="chip chip-grupo selo-grupo" title="Equipe do grupo {equipe.grupo}">{equipe.grupo}</span>
+              {/if}
+            </td>
             <td data-rotulo="Nome">{equipe.nome ?? "—"}</td>
             <td data-rotulo="Responsável">{equipe.responsavel ?? "—"}</td>
             <td data-rotulo="Supervisor">{equipe.supervisor ?? "—"}</td>
@@ -536,6 +569,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: 14px;
+  }
+
+  /* Selo do grupo ao lado do prefixo */
+  .selo-grupo {
+    margin-left: 8px;
+    vertical-align: middle;
   }
 
   .acoes-formulario {

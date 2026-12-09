@@ -9,6 +9,7 @@
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
   import SeletorMes from "./SeletorMes.svelte";
+  import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
     ativo: boolean;
@@ -171,6 +172,7 @@
             {#if blitz.processo}
               <span class="chip">{blitz.processo}</span>
             {/if}
+            <SeloGrupo prefixo={blitz.prefixo} />
             {#if blitz.escopo !== "todos"}
               <span class="chip">{ROTULO_ESCOPO[blitz.escopo]}</span>
             {/if}

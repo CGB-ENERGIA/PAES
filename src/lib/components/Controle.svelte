@@ -9,6 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
+  import SeloGrupo from "./SeloGrupo.svelte";
   import { gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
@@ -687,6 +688,7 @@
                   {#if equipe.processo}
                     <span class="chip">{equipe.processo}</span>
                   {/if}
+                  <SeloGrupo prefixo={equipe.prefixo} />
                   {#if equipe.encontrados.length > 0}
                     <span class="texto-suave">
                       {equipe.encontrados.slice(0, 3).join(", ")}{equipe.encontrados.length > 3
@@ -717,6 +719,9 @@
           <span class="codigo">{equipeAberta}</span>
           {#if dadosDaEquipe.processo}
             <span class="chip">{dadosDaEquipe.processo}</span>
+          {/if}
+          {#if equipeAberta}
+            <SeloGrupo prefixo={equipeAberta} />
           {/if}
         </h3>
         {#if dadosDaEquipe.ultimaData}

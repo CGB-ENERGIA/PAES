@@ -364,6 +364,12 @@ input::placeholder {
   color: var(--superficie);
 }
 
+/* Grupo da equipe (SPOT): o azul da marca, para se distinguir do chip do processo, que é neutro. */
+.chip-grupo {
+  background: var(--primaria);
+  color: var(--primaria-tinta);
+}
+
 .chip-ok {
   background: var(--ok);
   color: var(--ok-tinta);

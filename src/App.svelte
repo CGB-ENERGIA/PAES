@@ -16,6 +16,7 @@
   import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, podeEditar, sessao } from "./lib/sessao.svelte";
   import { alternarTema, tema } from "./lib/tema.svelte";
   import { guardarEstado, lerEstado } from "./lib/estado";
+  import { carregarGrupos } from "./lib/grupos.svelte";
 
   type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios";
 
@@ -145,6 +146,8 @@
     if (!rolagemRestaurada) {
       rolagemRestaurada = true;
       restaurarRolagem(rolagens[aba]);
+      // Grupos das equipes (SPOT) para os selos das telas.
+      void carregarGrupos();
     }
   });
 

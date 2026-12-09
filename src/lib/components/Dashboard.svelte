@@ -7,6 +7,7 @@
   import { barra, cascata, numeroAnimado } from "../actions/animar";
   import { guardarEstado, lerEstado } from "../estado";
   import SeletorMes from "./SeletorMes.svelte";
+  import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
     ativo: boolean;
@@ -259,7 +260,10 @@
               {#each participantesVisiveis as equipe, posicao (equipe.prefixo)}
                 <tr>
                   <td class="codigo sem-rotulo">#{String(posicao + 1).padStart(2, "0")}</td>
-                  <td class="titulo-cartao"><strong class="codigo">{equipe.prefixo}</strong></td>
+                  <td class="titulo-cartao">
+                    <strong class="codigo">{equipe.prefixo}</strong>
+                    <SeloGrupo prefixo={equipe.prefixo} />
+                  </td>
                   <td data-rotulo="Tipo">{nomeTipo(equipe.tipoId)}</td>
                   <td class="contagem-barra" data-rotulo="Blitzes">
                     <span class="codigo contagem">{equipe.blitzes}</span>
@@ -325,6 +329,7 @@
                 {#each grupo.equipes as equipe (equipe.prefixo)}
                   <li class="etiqueta-mini">
                     <span class="codigo">{equipe.prefixo}</span>
+                    <SeloGrupo prefixo={equipe.prefixo} />
                     {#if equipe.base}
                       <span class="texto-suave">{equipe.base}</span>
                     {/if}
