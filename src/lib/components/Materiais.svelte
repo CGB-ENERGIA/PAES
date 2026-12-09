@@ -244,6 +244,78 @@
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível reativar o item.");
     }
   }
+
+  // ---------- Itens desativados ----------
+  // Visão só dos desativados, de todos os tipos. Ao escolher um item, marcam-se os grupos em que ele deve ficar e
+  // "Ativar" o reativa só neles: nos grupos desmarcados a quantidade vai a zero.
+  let verDesativados = $state(false);
+  let buscaDesativados = $state("");
+  let itemEmAtivacao = $state<ItemCatalogo | null>(null);
+  let tiposMarcados = $state<string[]>([]);
+  let ativando = $state(false);
+  let painelAtivacao: HTMLElement | undefined = $state();
+
+  const desativados = $derived(catalogo.itens.filter((item) => !item.ativo));
+
+  const desativadosVisiveis = $derived.by(() => {
+    const termo = normalizarTexto(buscaDesativados.trim());
+    return desativados
+      .filter((item) => !termo || normalizarTexto(item.descricao).includes(termo))
+      .sort((a, b) => a.grupo.localeCompare(b.grupo) || a.descricao.localeCompare(b.descricao, "pt-BR"));
+  });
+
+  const tiposDoItem = (item: ItemCatalogo) => catalogo.tipos.filter((tipo) => (item.quantidades[tipo.id] ?? 0) > 0);
+
+  function alternarDesativados() {
+    verDesativados = !verDesativados;
+    itemEmAtivacao = null;
+  }
+
+  async function escolherGrupos(item: ItemCatalogo) {
+    itemEmAtivacao = item;
+    // Parte dos grupos em que o item estava; dá para marcar outros ou desmarcar.
+    tiposMarcados = tiposDoItem(item).map((tipo) => tipo.id);
+    await tick();
+    painelAtivacao?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function alternarTipo(id: string) {
+    tiposMarcados = tiposMarcados.includes(id) ? tiposMarcados.filter((marcado) => marcado !== id) : [...tiposMarcados, id];
+  }
+
+  async function ativarNosGrupos() {
+    const item = itemEmAtivacao;
+    if (!item || ativando || tiposMarcados.length === 0) return;
+    ativando = true;
+    try {
+      // Um pedido só: reativa o item e ajusta os grupos juntos. Nos marcados mantém a quantidade que ele tinha
+      // (1 se não tinha); nos desmarcados fica 0.
+      await api.atualizarItem(item.id, {
+        grupo: item.grupo,
+        descricao: item.descricao,
+        tempoUtil: item.tempoUtil,
+        preco: item.preco,
+        quantidades: Object.fromEntries(
+          catalogo.tipos.map((tipo) => [
+            tipo.id,
+            tiposMarcados.includes(tipo.id) ? Math.max(1, item.quantidades[tipo.id] ?? 0) : 0,
+          ]),
+        ),
+        ativo: true,
+      });
+      const nomes = catalogo.tipos
+        .filter((tipo) => tiposMarcados.includes(tipo.id))
+        .map((tipo) => tipo.nome)
+        .join(", ");
+      mostrarAviso("ok", `"${item.descricao}" ativado em: ${nomes}.`, 8000);
+      itemEmAtivacao = null;
+      await carregar();
+    } catch (falha) {
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível ativar o item.");
+    } finally {
+      ativando = false;
+    }
+  }
 </script>
 
 <section class="painel">
@@ -254,6 +326,11 @@
     </div>
     {#if podeEditar()}
       <div class="cabecalho-acoes">
+        {#if desativados.length > 0 || verDesativados}
+          <button type="button" class="botao-secundario" onclick={alternarDesativados}>
+            {verDesativados ? "Voltar aos materiais" : `Itens desativados (${numero.format(desativados.length)})`}
+          </button>
+        {/if}
         <button type="button" class="botao" onclick={() => abrir({ tipo: "novo" })} disabled={!edicaoDisponivel || modo?.tipo === "novo"}>
           Novo item
         </button>
@@ -316,6 +393,101 @@
     </form>
   {/if}
 
+  {#if verDesativados && podeEditar()}
+    <div class="desativados distancia">
+      <h3>Itens desativados ({numero.format(desativados.length)})</h3>
+      <p class="texto-suave">
+        Escolha um item e marque os grupos de equipe em que ele deve ficar. Ao ativar, ele passa a aparecer só nesses
+        grupos, na lista e no app de campo.
+      </p>
+
+      {#if itemEmAtivacao}
+        <div class="painel-interno ativacao" bind:this={painelAtivacao}>
+          <h3>{itemEmAtivacao.descricao}</h3>
+          <p class="texto-suave">
+            Marque os grupos em que este item deve ficar ativo. Nos grupos desmarcados ele não aparece.
+          </p>
+          <div class="grade-grupos-ativar">
+            {#each catalogo.tipos as tipo (tipo.id)}
+              {@const quantidade = itemEmAtivacao.quantidades[tipo.id] ?? 0}
+              <label class="opcao-grupo" class:marcado={tiposMarcados.includes(tipo.id)}>
+                <input type="checkbox" checked={tiposMarcados.includes(tipo.id)} onchange={() => alternarTipo(tipo.id)} />
+                <span>{tipo.nome}</span>
+                {#if quantidade > 0}
+                  <span class="texto-suave">{numero.format(quantidade)} un.</span>
+                {/if}
+              </label>
+            {/each}
+          </div>
+          <div class="acoes-formulario">
+            <button type="button" class="botao-secundario" onclick={() => (itemEmAtivacao = null)}>Cancelar</button>
+            <button
+              type="button"
+              class="botao"
+              onclick={ativarNosGrupos}
+              disabled={ativando || tiposMarcados.length === 0 || !edicaoDisponivel}
+            >
+              {ativando ? "Ativando..." : tiposMarcados.length === 0 ? "Marque ao menos um grupo" : `Ativar em ${tiposMarcados.length} grupo(s)`}
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      <label class="rotulo">
+        Buscar item desativado
+        <input type="search" bind:value={buscaDesativados} placeholder="Ex.: luva, capacete" />
+      </label>
+
+      <div class="tabela-wrap distancia">
+        <table class="tabela tabela-responsiva">
+          <thead>
+            <tr>
+              <th>Grupo</th>
+              <th>Descrição</th>
+              <th>Estava em</th>
+              <th class="numerico">Preço homologado</th>
+              <th class="numerico">Ações</th>
+            </tr>
+          </thead>
+          <tbody use:cascata={`${buscaDesativados}|${desativadosVisiveis.length}`}>
+            {#each desativadosVisiveis as item (item.id)}
+              <tr class:selecionado={itemEmAtivacao?.id === item.id}>
+                <td data-rotulo="Grupo">
+                  <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>
+                    {item.grupo}
+                  </span>
+                </td>
+                <td class="titulo-cartao">
+                  <button type="button" class="item-desativado" onclick={() => escolherGrupos(item)}>{item.descricao}</button>
+                </td>
+                <td data-rotulo="Estava em">
+                  <span class="chips-tipos">
+                    {#each tiposDoItem(item) as tipo (tipo.id)}
+                      <span class="chip">{tipo.nome}</span>
+                    {:else}
+                      <span class="texto-suave">Nenhum grupo</span>
+                    {/each}
+                  </span>
+                </td>
+                <td data-rotulo="Preço" class="numerico codigo">{moeda.format(item.preco)}</td>
+                <td class="numerico sem-rotulo">
+                  <button type="button" class="botao-secundario" onclick={() => escolherGrupos(item)} disabled={!edicaoDisponivel}>
+                    Escolher grupos
+                  </button>
+                </td>
+              </tr>
+            {:else}
+              <tr>
+                <td colspan="5" class="texto-suave sem-rotulo">
+                  {desativados.length === 0 ? "Nenhum item desativado." : "Nenhum item desativado encontrado com essa busca."}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {:else}
   <div class="filtros">
     <label class="rotulo">
       Tipo de equipe
@@ -448,6 +620,7 @@
     {/each}
   </div>
   {/if}
+  {/if}
 </section>
 
 <style>
@@ -541,6 +714,73 @@
 
   tr.removido td {
     opacity: 0.6;
+  }
+
+  /* Visão dos itens desativados: escolher o item, marcar os grupos e ativar */
+  .desativados h3 {
+    margin: 0 0 4px;
+  }
+
+  .ativacao {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin: 16px 0;
+  }
+
+  .ativacao h3,
+  .ativacao p {
+    margin: 0;
+  }
+
+  .grade-grupos-ativar {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 10px;
+  }
+
+  .opcao-grupo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    padding: 8px 12px;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    cursor: pointer;
+  }
+
+  .opcao-grupo input {
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+
+  .opcao-grupo.marcado {
+    border-color: var(--primaria);
+    background: color-mix(in srgb, var(--primaria) 10%, transparent);
+  }
+
+  .chips-tipos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  tr.selecionado td {
+    background: color-mix(in srgb, var(--primaria) 8%, transparent);
+  }
+
+  .item-desativado {
+    padding: 0;
+    background: none;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
   }
 
   .acoes-linha {

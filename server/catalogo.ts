@@ -216,7 +216,9 @@ export function validarDadosItem(corpo: Record<string, unknown>): DadosItem {
     throw new ErroValidacao("O item precisa ser exigido por pelo menos um tipo de equipe.");
   }
 
-  return { grupo, descricao, tempoUtil, preco: Math.round(preco * 100) / 100, quantidades };
+  const ativo = typeof corpo.ativo === "boolean" ? { ativo: corpo.ativo } : {};
+
+  return { grupo, descricao, tempoUtil, preco: Math.round(preco * 100) / 100, quantidades, ...ativo };
 }
 
 async function exigirBanco() {
@@ -288,6 +290,8 @@ export function atualizarItem(id: number, dados: DadosItem): Promise<ItemCatalog
     tempo_util: dados.tempoUtil,
     preco: dados.preco,
     quantidades: dados.quantidades,
+    // Reativar e escolher os tipos num pedido só: se a descrição já estiver em uso por outro item ativo, nada muda.
+    ...(dados.ativo === undefined ? {} : { ativo: dados.ativo }),
   });
 }
 

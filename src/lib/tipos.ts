@@ -51,6 +51,8 @@ export interface DadosItem {
   tempoUtil: number;
   preco: number;
   quantidades: Record<string, number>;
+  // Só na atualização: true reativa o item e false o desativa, junto com os demais campos. Omitido, não muda.
+  ativo?: boolean;
 }
 
 export type StatusEquipe = "ativo" | "inativo";
