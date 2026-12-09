@@ -81,8 +81,9 @@ Criar, editar nome, login e perfil, redefinir senha (informada ou gerada, mostra
 
 A lista de EPI e EPC por tipo de equipe fica no banco (migração `supabase/migrations/20261108100000_catalogo_materiais.sql`). Na primeira consulta com a tabela vazia, o servidor carrega os 224 itens do arquivo, com os mesmos números que as blitz já gravadas usam.
 
-- **Administradores** adicionam, editam e removem itens na aba **Materiais**. Quem só consulta vê a lista, sem os botões.
-- **Remover** só desativa o item: ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências. Dá para **Restaurar**.
+- **Administradores** adicionam, editam, retiram e desativam itens na aba **Materiais**. Quem só consulta vê a lista, sem os botões.
+- **Retirar** tira o item só do tipo de equipe que está aberto (zera a quantidade dele): sai da lista desse tipo e do app de campo, e os outros tipos continuam com o item. Para voltar, edite o item em outro tipo e informe a quantidade.
+- **Desativar** tira o item de todos os tipos de uma vez: ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências. Os desativados aparecem em "Mostrar itens desativados" e dá para **Reativar**.
 - Os **tipos de equipe** são fixos. O que se edita por item é grupo, descrição, tempo útil, preço e a quantidade exigida em cada tipo.
 - O app de campo recebe a lista por `/api/campo/materiais` (só itens ativos, sem preço) e a atualiza sozinho. Cada blitz leva a versão da lista que o celular viu: itens criados depois dela não são exigidos dessa blitz, e itens removidos depois dela ainda são aceitos. Assim uma blitz feita sem sinal não fica presa na fila por causa de uma edição.
 - Alterar a quantidade de um item não muda blitz já registradas: elas guardam a quantidade exigida na época. Alterar a descrição aparece também no histórico.

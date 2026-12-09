@@ -179,50 +179,69 @@
     }
   }
 
-  // Remover vale para o tipo que está aberto: o item sai da lista dele e do app de campo desse tipo, e os outros tipos
-  // continuam com ele. Só quando o tipo aberto era o único que exigia o item é que ele sai do catálogo.
-  async function remover(item: ItemCatalogo) {
+  // Duas formas de tirar um item da lista:
+  //  - Retirar: só do tipo que está aberto. O item sai da lista dele e do app de campo desse tipo; os outros tipos
+  //    continuam com ele.
+  //  - Desativar: de todos os tipos de uma vez. O item continua no histórico e nas pendências e pode ser reativado.
+  async function retirar(item: ItemCatalogo) {
     const outrosTipos = catalogo.tipos.filter((tipo) => tipo.id !== tipoId && (item.quantidades[tipo.id] ?? 0) > 0);
-    const soNesteTipo = outrosTipos.length === 0;
-    const pergunta = soNesteTipo
-      ? `"${item.descricao}" só existe no tipo ${nomeTipoAtual}. Remover tira o item do catálogo: ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências.`
-      : `Remover "${item.descricao}" do tipo ${nomeTipoAtual}? Ele sai da lista deste tipo e do app de campo, mas continua nos outros tipos (${outrosTipos
-          .map((tipo) => tipo.nome)
-          .join(", ")}) e no histórico.`;
-    if (!confirm(pergunta)) return;
+    if (outrosTipos.length === 0) {
+      mostrarAviso("info", `"${item.descricao}" só existe no tipo ${nomeTipoAtual}. Para tirá-lo, use Desativar.`, 7000);
+      return;
+    }
+    const nomes = outrosTipos.map((tipo) => tipo.nome).join(", ");
+    if (
+      !confirm(
+        `Retirar "${item.descricao}" do tipo ${nomeTipoAtual}? Ele sai da lista deste tipo e do app de campo, mas continua nos outros tipos (${nomes}) e no histórico.`,
+      )
+    ) {
+      return;
+    }
     try {
-      if (soNesteTipo) {
-        await api.removerItem(item.id);
-        mostrarAviso("ok", "Item removido do catálogo.");
-      } else {
-        await api.atualizarItem(item.id, {
-          grupo: item.grupo,
-          descricao: item.descricao,
-          tempoUtil: item.tempoUtil,
-          preco: item.preco,
-          quantidades: Object.fromEntries(
-            catalogo.tipos.map((tipo) => [tipo.id, tipo.id === tipoId ? 0 : (item.quantidades[tipo.id] ?? 0)]),
-          ),
-        });
-        mostrarAviso(
-          "ok",
-          `Item removido do tipo ${nomeTipoAtual}. Para voltar, edite o item em outro tipo e informe a quantidade deste.`,
-          9000,
-        );
-      }
+      await api.atualizarItem(item.id, {
+        grupo: item.grupo,
+        descricao: item.descricao,
+        tempoUtil: item.tempoUtil,
+        preco: item.preco,
+        quantidades: Object.fromEntries(
+          catalogo.tipos.map((tipo) => [tipo.id, tipo.id === tipoId ? 0 : (item.quantidades[tipo.id] ?? 0)]),
+        ),
+      });
+      mostrarAviso(
+        "ok",
+        `Item retirado do tipo ${nomeTipoAtual}. Para voltar, edite o item em outro tipo e informe a quantidade deste.`,
+        9000,
+      );
       await carregar();
     } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível remover o item.");
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível retirar o item.");
     }
   }
 
-  async function restaurar(item: ItemCatalogo) {
+  async function desativar(item: ItemCatalogo) {
+    if (
+      !confirm(
+        `Desativar "${item.descricao}" em TODOS os tipos de equipe? Ele sai das listas e das próximas blitz de todos os tipos, mas continua no histórico e nas pendências. Dá para reativar depois, em "Mostrar itens desativados".`,
+      )
+    ) {
+      return;
+    }
     try {
-      await api.restaurarItem(item.id);
-      mostrarAviso("ok", "Item restaurado.");
+      await api.removerItem(item.id);
+      mostrarAviso("ok", "Item desativado em todos os tipos.");
       await carregar();
     } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível restaurar o item.");
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível desativar o item.");
+    }
+  }
+
+  async function reativar(item: ItemCatalogo) {
+    try {
+      await api.restaurarItem(item.id);
+      mostrarAviso("ok", "Item reativado.");
+      await carregar();
+    } catch (falha) {
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível reativar o item.");
     }
   }
 </script>
@@ -342,7 +361,7 @@
   {#if podeEditar() && removidosNoTipo > 0}
     <label class="opcao-removidos distancia">
       <input type="checkbox" bind:checked={mostrarRemovidos} />
-      Mostrar {removidosNoTipo} item(ns) removido(s) deste tipo
+      Mostrar itens desativados deste tipo ({removidosNoTipo})
     </label>
   {/if}
 
@@ -371,7 +390,7 @@
             <td class="titulo-cartao">
               {item.descricao}
               {#if !item.ativo}
-                <span class="chip">Removido</span>
+                <span class="chip">Desativado</span>
               {/if}
             </td>
             <td data-rotulo="Qtd. exigida" class="numerico"><span class="quantidade">{numero.format(item.quantidades[tipoId] ?? 0)}</span></td>
@@ -384,13 +403,26 @@
                     <button type="button" class="botao-secundario" onclick={() => abrir({ tipo: "editar", item })} disabled={!edicaoDisponivel}>Editar</button>
                     <button
                       type="button"
+                      class="botao-secundario"
+                      title="Tira o item só da lista do tipo {nomeTipoAtual}; os outros tipos continuam com ele"
+                      onclick={() => retirar(item)}
+                      disabled={!edicaoDisponivel}>Retirar</button
+                    >
+                    <button
+                      type="button"
                       class="botao-perigo"
-                      title="Tira o item da lista do tipo {nomeTipoAtual}"
-                      onclick={() => remover(item)}
-                      disabled={!edicaoDisponivel}>Remover</button
+                      title="Desativa o item em todos os tipos de equipe"
+                      onclick={() => desativar(item)}
+                      disabled={!edicaoDisponivel}>Desativar</button
                     >
                   {:else}
-                    <button type="button" class="botao-secundario" onclick={() => restaurar(item)} disabled={!edicaoDisponivel}>Restaurar</button>
+                    <button
+                      type="button"
+                      class="botao-secundario"
+                      title="Volta a ativar o item em todos os tipos em que ele existe"
+                      onclick={() => reativar(item)}
+                      disabled={!edicaoDisponivel}>Reativar</button
+                    >
                   {/if}
                 </div>
               </td>
