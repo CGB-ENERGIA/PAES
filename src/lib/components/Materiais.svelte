@@ -179,17 +179,37 @@
     }
   }
 
+  // Remover vale para o tipo que está aberto: o item sai da lista dele e do app de campo desse tipo, e os outros tipos
+  // continuam com ele. Só quando o tipo aberto era o único que exigia o item é que ele sai do catálogo.
   async function remover(item: ItemCatalogo) {
-    if (
-      !confirm(
-        `Remover "${item.descricao}" de TODOS os tipos de equipe? Ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências.\n\nPara tirar só de um tipo, cancele e use Editar: zere a quantidade desse tipo.`,
-      )
-    ) {
-      return;
-    }
+    const outrosTipos = catalogo.tipos.filter((tipo) => tipo.id !== tipoId && (item.quantidades[tipo.id] ?? 0) > 0);
+    const soNesteTipo = outrosTipos.length === 0;
+    const pergunta = soNesteTipo
+      ? `"${item.descricao}" só existe no tipo ${nomeTipoAtual}. Remover tira o item do catálogo: ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências.`
+      : `Remover "${item.descricao}" do tipo ${nomeTipoAtual}? Ele sai da lista deste tipo e do app de campo, mas continua nos outros tipos (${outrosTipos
+          .map((tipo) => tipo.nome)
+          .join(", ")}) e no histórico.`;
+    if (!confirm(pergunta)) return;
     try {
-      await api.removerItem(item.id);
-      mostrarAviso("ok", "Item removido.");
+      if (soNesteTipo) {
+        await api.removerItem(item.id);
+        mostrarAviso("ok", "Item removido do catálogo.");
+      } else {
+        await api.atualizarItem(item.id, {
+          grupo: item.grupo,
+          descricao: item.descricao,
+          tempoUtil: item.tempoUtil,
+          preco: item.preco,
+          quantidades: Object.fromEntries(
+            catalogo.tipos.map((tipo) => [tipo.id, tipo.id === tipoId ? 0 : (item.quantidades[tipo.id] ?? 0)]),
+          ),
+        });
+        mostrarAviso(
+          "ok",
+          `Item removido do tipo ${nomeTipoAtual}. Para voltar, edite o item em outro tipo e informe a quantidade deste.`,
+          9000,
+        );
+      }
       await carregar();
     } catch (falha) {
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível remover o item.");
@@ -362,7 +382,13 @@
                 <div class="acoes-linha">
                   {#if item.ativo}
                     <button type="button" class="botao-secundario" onclick={() => abrir({ tipo: "editar", item })} disabled={!edicaoDisponivel}>Editar</button>
-                    <button type="button" class="botao-perigo" onclick={() => remover(item)} disabled={!edicaoDisponivel}>Remover</button>
+                    <button
+                      type="button"
+                      class="botao-perigo"
+                      title="Tira o item da lista do tipo {nomeTipoAtual}"
+                      onclick={() => remover(item)}
+                      disabled={!edicaoDisponivel}>Remover</button
+                    >
                   {:else}
                     <button type="button" class="botao-secundario" onclick={() => restaurar(item)} disabled={!edicaoDisponivel}>Restaurar</button>
                   {/if}
