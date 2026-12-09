@@ -182,7 +182,7 @@
   async function remover(item: ItemCatalogo) {
     if (
       !confirm(
-        `Remover "${item.descricao}"? Ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências.`,
+        `Remover "${item.descricao}" de TODOS os tipos de equipe? Ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências.\n\nPara tirar só de um tipo, cancele e use Editar: zere a quantidade desse tipo.`,
       )
     ) {
       return;
