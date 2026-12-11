@@ -229,6 +229,34 @@ export interface DadosNovoUsuario {
 
 export type FiltroPendencias = "abertas" | "resolvidas" | "todas";
 
+// Importação da planilha de baixas: o que será (ou foi) resolvido e o que ficou de fora, com o motivo.
+export interface BaixaResolvida {
+  prefixo: string;
+  colaborador: string | null;
+  material: string;
+  status: "faltante" | "troca";
+  quantidade: number;
+  entregue: number;
+  dataBlitz: string;
+  dataBaixa: string;
+}
+
+export interface BaixaIgnorada {
+  linha: number;
+  alvo: string;
+  material: string;
+  dia: string;
+  motivo: string;
+}
+
+export interface ImportacaoBaixas {
+  // false na prévia; true depois de gravar.
+  aplicado: boolean;
+  linhas: number;
+  resolver: BaixaResolvida[];
+  ignoradas: BaixaIgnorada[];
+}
+
 export interface ListaPendencias {
   pendencias: Pendencia[];
   abertas: number;

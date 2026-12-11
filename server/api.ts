@@ -21,6 +21,7 @@ import type {
   ItemCatalogo,
   NovaBlitz,
   ListaPendencias,
+  ImportacaoBaixas,
   Pendencia,
   PessoaItem,
   PessoaPendente,
@@ -45,6 +46,7 @@ import {
 import { db } from "./db";
 import { ErroValidacao } from "./erros";
 import { semRepetidas } from "./pendencias";
+import { casarBaixas, lerPlanilhaBaixas } from "./baixas";
 import {
   atualizarItem,
   catalogoParaCampo,
@@ -1132,7 +1134,7 @@ interface LinhaItemPendente {
 }
 
 // Todas as Trocas e Faltantes já registrados, em aberto ou resolvidos, do mais recente para o mais antigo.
-async function carregarPendencias(): Promise<Pendencia[]> {
+export async function carregarPendencias(): Promise<Pendencia[]> {
   const catalogo = await obterCatalogo();
   const pessoas: LinhaPessoaPendente[] = [];
   for (let inicio = 0; ; inicio += TAMANHO_PAGINA_PENDENCIAS) {
@@ -1303,6 +1305,74 @@ async function resolverPendencia(corpo: Record<string, unknown>, usuario: Usuari
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Pendência não encontrada.", 404);
   return resposta({ chave, resolvidaEm: alteracao.resolvido_em, resolvidaPor: alteracao.resolvido_por });
+}
+
+// ---------- Importação da planilha de baixas ----------
+
+const LOTE_RESOLUCOES = 10;
+
+// Grava só em pendência ainda aberta, para não trocar a data de uma que alguém já resolveu.
+async function gravarBaixa(chave: string, momento: string, por: string): Promise<void> {
+  const alteracao = { resolvido_em: momento, resolvido_por: por };
+  const pessoa = chave.match(/^epi:(\d+)$/);
+  const item = chave.match(/^item:(\d+):(\d+)$/);
+  const consulta = pessoa
+    ? db.from("blitz_epi_pessoas").update(alteracao).eq("id", Number(pessoa[1])).is("resolvido_em", null)
+    : db
+        .from("blitz_itens")
+        .update(alteracao)
+        .eq("blitz_id", Number(item![1]))
+        .eq("item_id", Number(item![2]))
+        .is("resolvido_em", null);
+  const { error } = await consulta;
+  if (colunaAusente(error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
+  if (error) throw error;
+}
+
+// Sem "aplicar=1" só mostra o que seria resolvido; com ele, grava. O mesmo arquivo é enviado nas duas vezes.
+async function importarBaixas(req: Request, url: URL, usuario: UsuarioSessao): Promise<Response> {
+  let formulario: FormData;
+  try {
+    formulario = await req.formData();
+  } catch {
+    throw new ErroValidacao("Não foi possível ler o arquivo enviado.");
+  }
+  const arquivo = formulario.get("arquivo");
+  if (!(arquivo instanceof File)) throw new ErroValidacao('Envie um arquivo .xlsx no campo "arquivo".');
+  if (arquivo.size > TAMANHO_MAXIMO_IMPORTACAO) {
+    throw new ErroValidacao(`O arquivo não pode passar de ${Math.round(TAMANHO_MAXIMO_IMPORTACAO / 1_000_000)} MB.`);
+  }
+
+  let leitura: ReturnType<typeof lerPlanilhaBaixas>;
+  try {
+    leitura = lerPlanilhaBaixas(new Uint8Array(await arquivo.arrayBuffer()));
+  } catch {
+    throw new ErroValidacao("Não foi possível ler a planilha. Confira se é um arquivo .xlsx válido.");
+  }
+  if (!leitura) {
+    throw new ErroValidacao("A planilha precisa das colunas PREFIXO PAES (equipe ou colaborador), material e data_baixa.");
+  }
+  const total = leitura.linhas.length + leitura.invalidas.length;
+  if (total > LIMITE_LINHAS_IMPORTACAO) {
+    throw new ErroValidacao(`A planilha tem mais de ${LIMITE_LINHAS_IMPORTACAO} linhas. Importe em partes menores.`);
+  }
+
+  const { resolver, ignoradas } = casarBaixas(leitura.linhas, await carregarPendencias());
+  const aplicar = url.searchParams.get("aplicar") === "1";
+  if (aplicar) {
+    const por = `${usuario.nome} (planilha de baixas)`;
+    for (let inicio = 0; inicio < resolver.length; inicio += LOTE_RESOLUCOES) {
+      await Promise.all(resolver.slice(inicio, inicio + LOTE_RESOLUCOES).map((r) => gravarBaixa(r.chave, r.momento, por)));
+    }
+  }
+
+  const resultado: ImportacaoBaixas = {
+    aplicado: aplicar,
+    linhas: total,
+    resolver: resolver.map(({ chave: _chave, momento: _momento, ...baixa }) => baixa),
+    ignoradas: [...leitura.invalidas, ...ignoradas].sort((a, b) => a.linha - b.linha),
+  };
+  return resposta(resultado);
 }
 
 const COLUNAS_PENDENCIAS = [
@@ -1755,6 +1825,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   if (metodo === "GET" && caminho === "/api/pendencias") return resposta(await listarPendencias(lerFiltroPendencias(url)));
   if (metodo === "GET" && caminho === "/api/pendencias/exportar") return exportarPendencias(lerFiltroPendencias(url));
   if (metodo === "POST" && caminho === "/api/pendencias/resolver") return resolverPendencia(await lerJson(req), usuario);
+  if (metodo === "POST" && caminho === "/api/pendencias/importar-baixas") return importarBaixas(req, url, usuario);
 
   if (metodo === "GET" && caminho === "/api/dashboard") return resposta(await montarDashboard(lerMes(url)));
 

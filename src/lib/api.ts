@@ -13,6 +13,7 @@ import type {
   Colaborador,
   ResultadoImportacaoColaboradores,
   ResultadoImportacaoEquipes,
+  ImportacaoBaixas,
 } from "./tipos";
 import { encerrarSessaoLocal, type Usuario } from "./sessao.svelte";
 
@@ -119,6 +120,10 @@ export const api = {
   exportarEquipes: () => baixar("/api/equipes/exportar"),
   importarEquipes: (arquivo: File) =>
     enviarArquivo<ResultadoImportacaoEquipes>("/api/equipes/importar", "arquivo", arquivo),
+
+  // Planilha de baixas: sem aplicar devolve só a prévia; com aplicar, resolve as pendências.
+  importarBaixas: (arquivo: File, aplicar: boolean) =>
+    enviarArquivo<ImportacaoBaixas>(`/api/pendencias/importar-baixas?aplicar=${aplicar ? 1 : 0}`, "arquivo", arquivo),
 
   colaboradores: () => requisitar<Colaborador[]>("/api/colaboradores"),
   aprovarColaborador: (id: number) =>

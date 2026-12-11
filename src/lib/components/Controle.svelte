@@ -10,6 +10,7 @@
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
+  import ImportarBaixas from "./ImportarBaixas.svelte";
   import { gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
   import { guardarEstado, lerEstado } from "../estado";
 
@@ -533,6 +534,9 @@
       </p>
     </div>
     <div class="cabecalho-acoes">
+      {#if podeEditar()}
+        <ImportarBaixas aoAplicar={carregar} />
+      {/if}
       <button class="botao-secundario" type="button" onclick={exportar} disabled={exportando || !carregou}>
         {exportando ? "Exportando..." : "Exportar planilha"}
       </button>
