@@ -116,13 +116,15 @@
     {/if}
 
     {#if previa.ignoradas.length > 0}
+      <!-- O resumo dos motivos fica sempre à vista; a lista linha a linha abre ao clicar -->
+      <p class="titulo-motivos">Por que as linhas ficaram de fora:</p>
+      <ul>
+        {#each motivos as [motivo, total] (motivo)}
+          <li><strong>{total}</strong> {total === 1 ? "linha" : "linhas"}: {motivo}</li>
+        {/each}
+      </ul>
       <details>
-        <summary>Linhas não usadas ({previa.ignoradas.length})</summary>
-        <ul>
-          {#each motivos as [motivo, total] (motivo)}
-            <li>{total} × {motivo}</li>
-          {/each}
-        </ul>
+        <summary>Ver as {previa.ignoradas.length} linhas, uma a uma</summary>
         <div class="tabela-wrap">
           <table class="tabela tabela-responsiva">
             <thead>
@@ -181,12 +183,17 @@
     margin: 0 0 8px;
   }
 
+  .titulo-motivos {
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+
+  /* Sem display: flex, para a setinha que mostra que dá para abrir continuar visível */
   summary {
-    min-height: 44px;
-    display: flex;
-    align-items: center;
+    padding: 10px 0;
     cursor: pointer;
     font-weight: 600;
+    color: var(--primaria);
   }
 
   .acoes-baixas {
