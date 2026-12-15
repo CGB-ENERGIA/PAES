@@ -4,6 +4,8 @@
   import { dataHoje, formatarData } from "../lib/format";
   import {
     ESCOPOS,
+    PROCESSO_DO_ENCARREGADO,
+    blitzDoEncarregado,
     FOTOS_MAXIMO,
     FOTOS_MINIMO,
     INSPETOR_MAXIMO,
@@ -171,6 +173,15 @@
   let escopo = $state<EscopoBlitz>("todos");
   const incluiEpi = $derived(escopo !== "epc");
   const incluiEpc = $derived(escopo !== "epi");
+
+  // GOMAN com só EPC: pede o nome do encarregado no lugar dos colaboradores. O servidor guarda o nome na lista de
+  // nomes da blitz, então ele vale como o único "colaborador" dela.
+  const porEncarregado = $derived(blitzDoEncarregado(escopo, processoDaBlitz));
+  let encarregado = $state("");
+  const encarregadoNormalizado = $derived(encarregado.replace(/\s+/g, " ").trim());
+  const encarregadoValido = $derived(encarregadoNormalizado.length >= 3 && encarregadoNormalizado.length <= 120);
+  // Os nomes que a blitz leva: o encarregado ou os colaboradores digitados.
+  const nomesDaBlitz = $derived(porEncarregado ? (encarregadoValido ? [encarregadoNormalizado] : []) : colaboradoresValidos);
   const faltam = $derived(
     (incluiEpc ? itensEpc.length - respondidosEpc : 0) + (incluiEpi ? totalEpi - respondidosEpi : 0),
   );
@@ -222,7 +233,7 @@
       prefixoNormalizado.length <= 20 &&
       Boolean(tipoId) &&
       Boolean(processoDaBlitz) &&
-      colaboradoresValidos.length > 0 &&
+      nomesDaBlitz.length > 0 &&
       itensNoEscopo > 0 &&
       faltam === 0 &&
       inspetorValido &&
@@ -236,7 +247,7 @@
     if (prefixoNormalizado.length === 0) lista.push("prefixo");
     if (prefixoNormalizado && !tipoId) lista.push("tipo");
     if (prefixoNormalizado && !processoDaBlitz) lista.push("processo");
-    if (colaboradoresValidos.length === 0) lista.push("colaborador");
+    if (nomesDaBlitz.length === 0) lista.push(porEncarregado ? "encarregado" : "colaborador");
     if (!inspetorValido) lista.push("inspetor");
     if (tipoId && faltam > 0) lista.push(`${faltam} ${faltam === 1 ? "item" : "itens"}`);
     if (fotos.length < FOTOS_MINIMO || processandoFoto) lista.push("foto");
@@ -381,6 +392,7 @@
     tipoEscolhido = "";
     processoEscolhido = "";
     colaboradores = [""];
+    encarregado = "";
     escolhas = {};
     escolhasEpi = {};
     pessoaAtual = "";
@@ -522,7 +534,7 @@
       processo: processoDaBlitz,
       prefixo: prefixoNormalizado,
       tipoId,
-      colaboradores: colaboradoresValidos,
+      colaboradores: nomesDaBlitz,
       escopo,
       itens: incluiEpc
         ? itensEpc.map((item) => paraEnvio(item)).filter((item): item is NovoItemBlitz => item !== null)
@@ -584,7 +596,9 @@
   // Versão nova do app instalada em segundo plano. Recarrega sozinho quando não há blitz em andamento;
   // com blitz em andamento, mostra um aviso e deixa o encarregado terminar antes.
   let versaoNova = $state(false);
-  const formularioVazio = $derived(prefixo.trim() === "" && colaboradores.every((nome) => nome.trim() === ""));
+  const formularioVazio = $derived(
+    prefixo.trim() === "" && encarregado.trim() === "" && colaboradores.every((nome) => nome.trim() === ""),
+  );
 
   $effect(() => {
     if (!versaoNova || !formularioVazio || enviando || caixaEpi) return;
@@ -759,6 +773,31 @@
       </label>
     {/if}
 
+    {#if porEncarregado}
+      <!-- GOMAN, só EPC: o encarregado no lugar da lista de colaboradores -->
+      <div class="bloco-colaboradores">
+        <span class="rotulo-texto">Encarregado da equipe</span>
+        <div class="linha-colaborador">
+          <BuscaColaborador id="encarregado" rotulo="Nome do encarregado" {sugestoes} bind:valor={encarregado} />
+          {#if encarregadoValido && !sugestoes.includes(encarregadoNormalizado)}
+            <div class="acoes-colaborador">
+              <button
+                type="button"
+                class="botao-secundario"
+                disabled={solicitando}
+                onclick={() => solicitarCadastro(encarregadoNormalizado)}
+              >
+                Solicitar cadastro
+              </button>
+            </div>
+          {/if}
+        </div>
+        <p class="nota">
+          Checklist só do EPC na GOMAN: informe o encarregado. Os colaboradores só são pedidos quando o EPI entra na
+          blitz.
+        </p>
+      </div>
+    {:else}
     <div class="bloco-colaboradores">
       <span class="rotulo-texto">Colaboradores da equipe</span>
       {#each colaboradores as _nome, indice (indice)}
@@ -799,7 +838,11 @@
           Adicionar colaborador
         </button>
       {/if}
+      {#if processoDaBlitz === PROCESSO_DO_ENCARREGADO && tipoId}
+        <p class="nota">Vai fazer só o checklist do EPC? Escolha "EPC" em "O que verificar" e informe o encarregado.</p>
+      {/if}
     </div>
+    {/if}
 
     {#if tipoId}
       {#if itensEpi.length > 0 && itensEpc.length > 0}

@@ -10,6 +10,14 @@ export const GRUPOS_EQUIPE = ["SPOT"] as const;
 export const ESCOPOS = ["todos", "epi", "epc"] as const;
 export type EscopoBlitz = (typeof ESCOPOS)[number];
 
+// Na GOMAN, uma blitz só de EPC é feita pelo encarregado da equipe: em vez da lista de colaboradores (que só serve
+// para o EPI de cada um), o app pede o nome do encarregado. Ele é gravado como o único nome da blitz.
+export const PROCESSO_DO_ENCARREGADO = "GOMAN";
+
+export function blitzDoEncarregado(escopo: EscopoBlitz, processo: string | null | undefined): boolean {
+  return escopo === "epc" && processo === PROCESSO_DO_ENCARREGADO;
+}
+
 export const ROTULO_ESCOPO: Record<EscopoBlitz, string> = {
   todos: "Tudo",
   epi: "Só EPI",

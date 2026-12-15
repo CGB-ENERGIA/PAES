@@ -1,7 +1,7 @@
 <script lang="ts">
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
-  import { ROTULO_ESCOPO } from "../compartilhado";
+  import { ROTULO_ESCOPO, blitzDoEncarregado } from "../compartilhado";
   import type { BlitzResumo, Materiais } from "../tipos";
   import { formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { cascata } from "../actions/animar";
@@ -194,7 +194,10 @@
                 <span class="texto-suave">não informado (blitz anterior ao registro do inspetor)</span>
               {/if}
             </p>
-            <p><strong>Colaboradores:</strong> {blitz.colaboradores.join(", ")}</p>
+            <p>
+              <strong>{blitzDoEncarregado(blitz.escopo, blitz.processo) ? "Encarregado" : "Colaboradores"}:</strong>
+              {blitz.colaboradores.join(", ")}
+            </p>
             {#if blitz.fotos.length > 0}
               <div class="evidencias">
                 <strong>Evidência:</strong>

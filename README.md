@@ -95,6 +95,7 @@ No app de campo, o encarregado escolhe **O que verificar nesta blitz**: **Tudo**
 
 - **EPI**: o EPI de cada colaborador é obrigatório e o EPC não é aceito. **EPC**: o EPC da equipe é obrigatório e o EPI por colaborador não é aceito.
 - O painel mostra a marca **Só EPI** ou **Só EPC** no histórico de Blitzes e no ranking do Dashboard, para uma blitz parcial não parecer que verificou tudo. Uma blitz parcial não gera pendência do que não verificou.
+- **GOMAN, só EPC**: em vez da lista de colaboradores (que só serve ao EPI de cada um), o app pede o **nome do encarregado**, com as mesmas sugestões e o mesmo pedido de cadastro dos colaboradores. O nome é gravado como o único nome da blitz (`colaboradores`), sem mudança no banco, e o histórico de Blitzes o mostra como **Encarregado**. Nos outros processos, ou quando o EPI entra, continua a lista de colaboradores.
 - Precisa da migração `supabase/migrations/20261108120000_blitz_escopo.sql` (coluna `blitzes.escopo` e parâmetro `p_escopo` em `registrar_blitz`). Enquanto ela não roda, blitz de escopo "Tudo" funciona como sempre, o painel trata todas as blitz como completas, e uma blitz parcial é recusada com a instrução de rodar a migração.
 
 ## Inspetor e fotos de evidência
