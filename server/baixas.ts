@@ -2,7 +2,8 @@
 // correspondente. Aqui fica só a leitura da planilha e o casamento com as pendências; quem grava é server/api.ts.
 //
 // Regra para resolver uma pendência aberta:
-//  - mesmo material (nome igual, sem diferenciar acento, maiúscula, espaço ou pontuação);
+//  - mesmo material (nome igual, sem diferenciar acento, maiúscula, espaço ou pontuação, e sem contar o tamanho de
+//    roupa ou calçado no fim: "Bota Dielétrica Tamanho 39" resolve "Bota Dielétrica");
 //  - entregue à equipe da pendência (item da equipe, ou do colaborador que recebeu) ou ao colaborador dela;
 //  - com data de baixa no dia da blitz ou depois (entrega anterior à inspeção não conta);
 //  - somando quantidade suficiente (entrega parcial não resolve).
@@ -122,7 +123,15 @@ function destino(linha: LinhaBaixa, p: Pendencia): boolean {
   return !!p.colaborador && alvo === chave(p.colaborador);
 }
 
-const mesmoMaterial = (linha: LinhaBaixa, p: Pendencia) => chave(linha.material) === chave(p.descricao);
+// Tamanho de roupa ou calçado no fim do nome: "Tam 42/44.M", "Tam 3.M", "Tam GG", "Tamanho 39". O almoxarifado dá
+// baixa por tamanho e a pendência é do material sem tamanho. Medidas ("Tamanho 50 M", "Tam 1650Mm") não entram.
+const TAMANHO =
+  /\s+tam(?:anho)?\.?\s*(?:\d{1,2}(?:\s*\/\s*\d{1,2})?\s*\.\s*(?:pp|p|m|g|gg|xg|xgg|eg|egg)|\d{2}|pp|p|m|g|gg|xg|xgg|eg|egg)\s*$/;
+
+function mesmoMaterial(linha: LinhaBaixa, p: Pendencia): boolean {
+  const descricao = chave(p.descricao);
+  return chave(linha.material) === descricao || chave(normalizarTexto(linha.material).replace(TAMANHO, "")) === descricao;
+}
 
 export interface Casamento {
   resolver: (BaixaResolvida & { chave: string; momento: string })[];
