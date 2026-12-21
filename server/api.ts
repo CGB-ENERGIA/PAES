@@ -688,6 +688,9 @@ interface LinhaItemBlitz {
   quantidade_nao_conforme: number;
 }
 
+// Tamanho da página de leitura dos itens da blitz (o banco corta cada consulta em 1000 linhas).
+const TAMANHO_PAGINA_BLITZ = 1000;
+
 async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   const { inicio, fim } = intervaloDoMes(mes);
   const lerBlitzes = (colunas: string) =>
@@ -719,35 +722,48 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   if (blitzes.length === 0) return [];
   const catalogo = await obterCatalogo();
 
-  const { data: itens, error: erroItens } = await db
-    .from("blitz_itens")
-    .select("blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme")
-    .in(
-      "blitz_id",
-      blitzes.map((b) => b.id),
-    );
-  if (erroItens) throw erroItens;
+  // O banco devolve no máximo 1000 linhas por consulta e um mês passa disso (cada blitz tem dezenas de itens): lê em
+  // páginas, na mesma ordem, senão as blitz mais novas chegam sem itens e aparecem como "Todos OK".
+  const idsBlitz = blitzes.map((b) => b.id);
+  const itens: LinhaItemBlitz[] = [];
+  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_BLITZ) {
+    const { data, error } = await db
+      .from("blitz_itens")
+      .select("blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme")
+      .in("blitz_id", idsBlitz)
+      .order("blitz_id")
+      .order("item_id")
+      .range(inicio, inicio + TAMANHO_PAGINA_BLITZ - 1);
+    if (error) throw error;
+    itens.push(...(data as LinhaItemBlitz[]));
+    if (data.length < TAMANHO_PAGINA_BLITZ) break;
+  }
 
   const itensPorBlitz = new Map<number, LinhaItemBlitz[]>();
-  for (const item of itens as LinhaItemBlitz[]) {
+  for (const item of itens) {
     const lista = itensPorBlitz.get(item.blitz_id) ?? [];
     lista.push(item);
     itensPorBlitz.set(item.blitz_id, lista);
   }
 
   // EPI por colaborador (blitz do app de campo): quem está com Troca ou Faltante em cada item.
-  const { data: pessoasEpi, error: erroPessoas } = await db
-    .from("blitz_epi_pessoas")
-    .select("blitz_id, item_id, colaborador, status")
-    .in(
-      "blitz_id",
-      blitzes.map((b) => b.id),
-    )
-    .neq("status", "ok");
-  if (erroPessoas) throw erroPessoas;
+  type LinhaPessoaBlitz = { blitz_id: number; item_id: number; colaborador: string; status: "troca" | "faltante" };
+  const pessoasEpi: LinhaPessoaBlitz[] = [];
+  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_BLITZ) {
+    const { data, error } = await db
+      .from("blitz_epi_pessoas")
+      .select("id, blitz_id, item_id, colaborador, status")
+      .in("blitz_id", idsBlitz)
+      .neq("status", "ok")
+      .order("id")
+      .range(inicio, inicio + TAMANHO_PAGINA_BLITZ - 1);
+    if (error) throw error;
+    pessoasEpi.push(...(data as LinhaPessoaBlitz[]));
+    if (data.length < TAMANHO_PAGINA_BLITZ) break;
+  }
 
   const pessoasPorItem = new Map<string, PessoaPendente[]>();
-  for (const linha of pessoasEpi as { blitz_id: number; item_id: number; colaborador: string; status: "troca" | "faltante" }[]) {
+  for (const linha of pessoasEpi) {
     const chave = `${linha.blitz_id}:${linha.item_id}`;
     const lista = pessoasPorItem.get(chave) ?? [];
     lista.push({ colaborador: linha.colaborador, status: linha.status });
