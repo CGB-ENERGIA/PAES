@@ -43,7 +43,7 @@ import {
   verificarCredenciais,
   type UsuarioSessao,
 } from "./auth";
-import { db } from "./db";
+import { db, lerTodas } from "./db";
 import { ErroValidacao } from "./erros";
 import { semRepetidas } from "./pendencias";
 import { casarBaixas, lerPlanilhaBaixas } from "./baixas";
@@ -220,11 +220,12 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
 }
 
 async function listarEquipes(): Promise<Equipe[]> {
-  const consultar = (comGrupo: boolean) => db.from("equipes").select(colunasEquipe(comGrupo)).order("prefixo");
+  const consultar = (comGrupo: boolean) =>
+    lerTodas<LinhaEquipe>((de, ate) => db.from("equipes").select(colunasEquipe(comGrupo)).order("prefixo").range(de, ate));
   let resultado = await consultar(usarColunaGrupo());
   if (semGrupoNoBanco(resultado.error)) resultado = await consultar(false);
   if (resultado.error) throw resultado.error;
-  return (resultado.data as unknown as LinhaEquipe[]).map(paraEquipe);
+  return resultado.data.map(paraEquipe);
 }
 
 // ---------- Exportação e importação do cadastro de equipes ----------
@@ -354,9 +355,11 @@ async function importarEquipes(req: Request): Promise<Response> {
     throw new ErroValidacao(`A planilha tem mais de ${LIMITE_LINHAS_IMPORTACAO} linhas. Importe em partes menores.`);
   }
 
-  const { data: existentes, error: erroExistentes } = await db.from("equipes").select("prefixo");
+  const { data: existentes, error: erroExistentes } = await lerTodas<{ prefixo: string }>((de, ate) =>
+    db.from("equipes").select("prefixo").order("prefixo").range(de, ate),
+  );
   if (erroExistentes) throw erroExistentes;
-  const prefixosExistentes = new Set((existentes ?? []).map((linha) => linha.prefixo as string));
+  const prefixosExistentes = new Set(existentes.map((linha) => linha.prefixo));
 
   const erros: string[] = [];
   const prefixosNaPlanilha = new Set<string>();
@@ -599,10 +602,16 @@ async function importarColaboradores(req: Request): Promise<Response> {
 // O app de campo recebe só o que usa para identificar a equipe. Responsável, supervisor, coordenador e
 // gerência ficam de fora: são dados de gestão, que não precisam sair do sistema administrativo.
 async function listarEquipesCampo(): Promise<Pick<Equipe, "prefixo" | "nome" | "base" | "processo" | "status" | "tipoId">[]> {
-  const { data, error } = await db
-    .from("equipes")
-    .select("prefixo, nome, base, processo, status, tipo_id")
-    .order("prefixo");
+  const { data, error } = await lerTodas<{
+    prefixo: string;
+    nome: string;
+    base: string;
+    processo: Equipe["processo"];
+    status: Equipe["status"];
+    tipo_id: string | null;
+  }>((de, ate) =>
+    db.from("equipes").select("prefixo, nome, base, processo, status, tipo_id").order("prefixo").range(de, ate),
+  );
   if (error) throw error;
   return data.map((linha) => ({
     prefixo: linha.prefixo,
@@ -688,19 +697,19 @@ interface LinhaItemBlitz {
   quantidade_nao_conforme: number;
 }
 
-// Tamanho da página de leitura dos itens da blitz (o banco corta cada consulta em 1000 linhas).
-const TAMANHO_PAGINA_BLITZ = 1000;
-
 async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   const { inicio, fim } = intervaloDoMes(mes);
   const lerBlitzes = (colunas: string) =>
-    db
-      .from("blitzes")
-      .select(colunas)
-      .gte("data", inicio)
-      .lt("data", fim)
-      .order("data", { ascending: false })
-      .order("id", { ascending: false });
+    lerTodas<Record<string, unknown>>((de, ate) =>
+      db
+        .from("blitzes")
+        .select(colunas)
+        .gte("data", inicio)
+        .lt("data", fim)
+        .order("data", { ascending: false })
+        .order("id", { ascending: false })
+        .range(de, ate),
+    );
   // Sem as migrações do escopo e do inspetor/fotos as colunas não existem: lê sem elas, tratando todas as blitz como
   // completas e sem evidência.
   const base = "id, data, processo, prefixo, tipo_id, colaboradores";
@@ -725,19 +734,16 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   // O banco devolve no máximo 1000 linhas por consulta e um mês passa disso (cada blitz tem dezenas de itens): lê em
   // páginas, na mesma ordem, senão as blitz mais novas chegam sem itens e aparecem como "Todos OK".
   const idsBlitz = blitzes.map((b) => b.id);
-  const itens: LinhaItemBlitz[] = [];
-  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_BLITZ) {
-    const { data, error } = await db
+  const { data: itens, error: erroItens } = await lerTodas<LinhaItemBlitz>((de, ate) =>
+    db
       .from("blitz_itens")
       .select("blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme")
       .in("blitz_id", idsBlitz)
       .order("blitz_id")
       .order("item_id")
-      .range(inicio, inicio + TAMANHO_PAGINA_BLITZ - 1);
-    if (error) throw error;
-    itens.push(...(data as LinhaItemBlitz[]));
-    if (data.length < TAMANHO_PAGINA_BLITZ) break;
-  }
+      .range(de, ate),
+  );
+  if (erroItens) throw erroItens;
 
   const itensPorBlitz = new Map<number, LinhaItemBlitz[]>();
   for (const item of itens) {
@@ -748,19 +754,16 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
 
   // EPI por colaborador (blitz do app de campo): quem está com Troca ou Faltante em cada item.
   type LinhaPessoaBlitz = { blitz_id: number; item_id: number; colaborador: string; status: "troca" | "faltante" };
-  const pessoasEpi: LinhaPessoaBlitz[] = [];
-  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_BLITZ) {
-    const { data, error } = await db
+  const { data: pessoasEpi, error: erroPessoas } = await lerTodas<LinhaPessoaBlitz>((de, ate) =>
+    db
       .from("blitz_epi_pessoas")
       .select("id, blitz_id, item_id, colaborador, status")
       .in("blitz_id", idsBlitz)
       .neq("status", "ok")
       .order("id")
-      .range(inicio, inicio + TAMANHO_PAGINA_BLITZ - 1);
-    if (error) throw error;
-    pessoasEpi.push(...(data as LinhaPessoaBlitz[]));
-    if (data.length < TAMANHO_PAGINA_BLITZ) break;
-  }
+      .range(de, ate),
+  );
+  if (erroPessoas) throw erroPessoas;
 
   const pessoasPorItem = new Map<string, PessoaPendente[]>();
   for (const linha of pessoasEpi) {
@@ -1602,10 +1605,12 @@ async function carregarUsuario(id: number): Promise<LinhaUsuarioCompleta> {
 }
 
 async function listarUsuarios(): Promise<Response> {
-  const { data, error } = await db.from("usuarios").select(COLUNAS_USUARIO).order("nome");
+  const { data, error } = await lerTodas<LinhaUsuarioCompleta>((de, ate) =>
+    db.from("usuarios").select(COLUNAS_USUARIO).order("nome").order("id").range(de, ate),
+  );
   if (error?.code === "42703") throw new ErroValidacao(MENSAGEM_SEM_PERFIL, 503);
   if (error) throw error;
-  return resposta((data as unknown as LinhaUsuarioCompleta[]).map(paraUsuarioGerenciado));
+  return resposta(data.map(paraUsuarioGerenciado));
 }
 
 async function criarUsuario(corpo: Record<string, unknown>): Promise<Response> {
