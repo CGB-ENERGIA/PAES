@@ -26,6 +26,7 @@
     mes: mesHoje(),
     busca: "",
     situacao: "todas" as FiltroSituacao,
+    dia: "",
   });
 
   let mes = $state(salvo.mes);
@@ -36,15 +37,29 @@
 
   let busca = $state(salvo.busca);
   let situacao = $state<FiltroSituacao>(salvo.situacao);
+  // AAAA-MM-DD; vazio = todos os dias do mês.
+  let dia = $state(salvo.dia.startsWith(salvo.mes) ? salvo.dia : "");
 
   $effect(() => {
-    guardarEstado("blitzes", { mes, busca, situacao });
+    guardarEstado("blitzes", { mes, busca, situacao, dia });
+  });
+
+  // Trocar de mês limpa o dia, que pertenceria a outro mês.
+  $effect(() => {
+    if (dia && !dia.startsWith(mes)) dia = "";
+  });
+
+  const primeiroDia = $derived(`${mes}-01`);
+  const ultimoDia = $derived.by(() => {
+    const [ano, numeroMes] = mes.split("-").map(Number);
+    return `${mes}-${String(new Date(ano, numeroMes, 0).getDate()).padStart(2, "0")}`;
   });
 
   const termo = $derived(normalizarTexto(busca).trim());
 
   const visiveis = $derived(
     historico.filter((blitz) => {
+      if (dia && blitz.data.slice(0, 10) !== dia) return false;
       if (situacao === "pendencias" && blitz.conforme) return false;
       if (situacao === "ok" && !blitz.conforme) return false;
       if (!termo) return true;
@@ -131,6 +146,15 @@
         Buscar
         <input type="search" bind:value={busca} placeholder="Equipe ou material" />
       </label>
+      <div class="rotulo">
+        <label for="filtro-dia-blitz">Dia</label>
+        <div class="campo-dia">
+          <input id="filtro-dia-blitz" type="date" bind:value={dia} min={primeiroDia} max={ultimoDia} />
+          {#if dia}
+            <button type="button" class="botao-secundario" onclick={() => (dia = "")}>Todos os dias</button>
+          {/if}
+        </div>
+      </div>
       <label class="rotulo">
         Mostrar
         <select bind:value={situacao}>
@@ -162,7 +186,7 @@
   {:else if carregou && visiveis.length === 0}
     <p class="texto-suave distancia">Nenhuma blitz encontrada com esses filtros.</p>
   {:else if visiveis.length > 0}
-    <div class="lista-blitz distancia" use:cascata={`${mes}|${situacao}|${busca}|${visiveis.length}`}>
+    <div class="lista-blitz distancia" use:cascata={`${mes}|${dia}|${situacao}|${busca}|${visiveis.length}`}>
       {#each visiveis as blitz (blitz.id)}
         <details class="cartao-blitz">
           <summary>
@@ -345,6 +369,17 @@
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     align-items: end;
     gap: 14px;
+  }
+
+  .campo-dia {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .campo-dia input {
+    flex: 1;
+    min-width: 0;
   }
 
   .resumo {
