@@ -28,6 +28,7 @@ import type {
   Pendencia,
   PessoaItem,
   PessoaPendente,
+  SituacaoAtual,
   RankingEquipe,
   SituacaoEpi,
   StatusItem,
@@ -48,7 +49,7 @@ import {
 } from "./auth";
 import { db, lerTodas } from "./db";
 import { ErroValidacao } from "./erros";
-import { semRepetidas } from "./pendencias";
+import { repeticoes, semRepetidas } from "./pendencias";
 import { casarBaixas, lerPlanilhaBaixas } from "./baixas";
 import {
   atualizarItem,
@@ -1340,7 +1341,19 @@ interface LinhaItemPendente {
 }
 
 // Todas as Trocas e Faltantes já registrados, em aberto ou resolvidos, do mais recente para o mais antigo.
+// A mesma pendência vista em blitz diferentes da equipe conta uma vez só (ver server/pendencias.ts).
 export async function carregarPendencias(): Promise<Pendencia[]> {
+  return semRepetidas(await carregarOcorrencias()).sort(
+    (a, b) =>
+      b.data.localeCompare(a.data) ||
+      a.prefixo.localeCompare(b.prefixo) ||
+      a.descricao.localeCompare(b.descricao) ||
+      (a.colaborador ?? "").localeCompare(b.colaborador ?? ""),
+  );
+}
+
+// Toda Troca e todo Faltante de cada blitz, inclusive os que se repetem em blitz mais novas.
+async function carregarOcorrencias(): Promise<Pendencia[]> {
   const catalogo = await obterCatalogo();
   const lerPessoas = (colunas: string) =>
     lerTodas<LinhaPessoaPendente>((de, ate) =>
@@ -1455,13 +1468,50 @@ export async function carregarPendencias(): Promise<Pendencia[]> {
     });
   }
 
-  // A mesma pendência vista em blitz diferentes da equipe conta uma vez só (ver server/pendencias.ts).
-  return semRepetidas(pendencias).sort(
-    (a, b) =>
-      b.data.localeCompare(a.data) ||
-      a.prefixo.localeCompare(b.prefixo) ||
-      a.descricao.localeCompare(b.descricao) ||
-      (a.colaborador ?? "").localeCompare(b.colaborador ?? ""),
+  return pendencias;
+}
+
+// Blitzes da aba Blitzes: além do que foi encontrado no dia, como cada item está no Controle agora. A soma das abertas
+// de todas as blitz é o total em aberto do Controle.
+async function listarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
+  const [blitzes, ocorrencias] = await Promise.all([
+    carregarBlitzes(mes),
+    // Nulo enquanto a migração do controle não foi rodada: a lista sai sem a situação de agora.
+    carregarOcorrencias().catch(() => null),
+  ]);
+  if (!ocorrencias) return assinarFotos(blitzes);
+
+  const repetidas = repeticoes(ocorrencias);
+  const chaveDe = (blitzId: number, itemId: number, colaborador: string | null) => `${blitzId}|${itemId}|${colaborador ?? ""}`;
+  const porChave = new Map(ocorrencias.map((p) => [chaveDe(p.blitzId, p.itemId, p.colaborador), p]));
+
+  return assinarFotos(
+    blitzes.map((blitz) => {
+      const contas = { abertas: 0, resolvidas: 0, repetidas: 0 };
+      const situacao = (itemId: number, colaborador: string | null): SituacaoAtual => {
+        const original = porChave.get(chaveDe(blitz.id, itemId, colaborador));
+        if (!original) return {};
+        // Vista de novo numa blitz mais nova: vale o que aconteceu com ela lá.
+        const nova = repetidas.get(original);
+        if (nova && nova.resolvidaEm === null) {
+          contas.repetidas += 1;
+          return { repetidaEm: nova.data };
+        }
+        const p = nova ?? original;
+        if (p.resolvidaEm === null) {
+          contas.abertas += 1;
+          return {};
+        }
+        contas.resolvidas += 1;
+        return { resolvidaEm: p.resolvidaEm, ...(p.resolvidaPor ? { resolvidaPor: p.resolvidaPor } : {}) };
+      };
+      const itensNaoConformes = blitz.itensNaoConformes.map((item) =>
+        item.pessoas && item.pessoas.length > 0
+          ? { ...item, pessoas: item.pessoas.map((pessoa) => ({ ...pessoa, ...situacao(item.itemId, pessoa.colaborador) })) }
+          : { ...item, ...situacao(item.itemId, null) },
+      );
+      return { ...blitz, itensNaoConformes, pendencias: contas };
+    }),
   );
 }
 
@@ -2126,7 +2176,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   }
 
   // A blitz é registrada só pelo app de campo (/api/campo/blitz). O painel apenas consulta e exclui.
-  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await assinarFotos(await carregarBlitzes(lerPeriodo(url))));
+  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await listarBlitzes(lerPeriodo(url)));
 
   const matchBlitz = caminho.match(/^\/api\/blitz\/(\d+)$/);
   if (matchBlitz && metodo === "DELETE") return removerBlitz(Number(matchBlitz[1]));

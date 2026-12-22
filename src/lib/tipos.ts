@@ -167,8 +167,16 @@ export interface FotoBlitz {
   url?: string;
 }
 
+// Como está agora no Controle algo encontrado numa blitz. Sem nenhum dos campos, continua em aberto.
+export interface SituacaoAtual {
+  resolvidaEm?: string;
+  resolvidaPor?: string;
+  // Ainda em aberto, mas encontrado de novo numa blitz mais nova da equipe, com esta data: é nela que a pendência conta.
+  repetidaEm?: string;
+}
+
 // Colaborador com um EPI em Troca ou Faltante, no detalhe de uma blitz feita pelo app de campo.
-export interface PessoaPendente {
+export interface PessoaPendente extends SituacaoAtual {
   colaborador: string;
   status: "troca" | "faltante";
   quantidade?: number;
@@ -191,7 +199,10 @@ export interface BlitzResumo {
   totalItens: number;
   naoConformes: number;
   conforme: boolean;
-  itensNaoConformes: (ItemBlitz & { descricao: string; grupo: Grupo; pessoas?: PessoaPendente[]; foto?: FotoBlitz })[];
+  itensNaoConformes: (ItemBlitz &
+    SituacaoAtual & { descricao: string; grupo: Grupo; pessoas?: PessoaPendente[]; foto?: FotoBlitz })[];
+  // Situação de agora, por pessoa e item. Só na aba Blitzes, e ausente se o controle não está ativo no banco.
+  pendencias?: { abertas: number; resolvidas: number; repetidas: number };
 }
 
 // Controle de pendências: cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido.

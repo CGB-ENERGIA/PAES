@@ -103,7 +103,12 @@ O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC
 
 ## Aba Blitzes: período, dia e ordem
 
-A aba **Blitzes** abre no mês escolhido. No seletor de período, **Todas as datas** lista as blitz de todos os meses de uma vez (`GET /api/blitz?mes=todos`). O filtro **Dia** vale para qualquer data nesse modo, e **Ordem** alterna entre **Mais recentes primeiro** e **Mais antigas primeiro** (data e, no mesmo dia, a ordem de registro). Período, dia e ordem voltam como o usuário deixou ao recarregar a página.
+A aba **Blitzes** é o registro das inspeções:
+
+- **Lista por dia** à esquerda e a **blitz aberta** à direita: fotos (clique para ampliar e passar de uma para outra), quem participou, quantos itens foram verificados e o que foi encontrado, por equipe (EPC) e por colaborador (EPI). No celular aparece uma coisa de cada vez.
+- Cada item mostra como está **agora** no Controle: em aberto, resolvido (quando e por quem) ou **visto de novo**, quando o mesmo item, ainda em aberto, apareceu numa blitz mais nova da equipe e conta nela. A soma dos itens em aberto de todas as blitz é o total do Controle. **Resolver no Controle** leva à equipe.
+- A **faixa** no topo mostra quantas blitz houve em cada dia do mês; clicar num dia mostra só ele. Com **Todas as datas** (`GET /api/blitz?mes=todos`), ela mostra os meses, e clicar abre os dias dele.
+- Filtros: Com pendência ou Em dia, busca por equipe, pessoa ou material, processo, EPI ou EPC e inspetor. Período, dia, filtros, ordem e a blitz aberta voltam como o usuário deixou ao recarregar a página.
 
 ## Inspetor e fotos de evidência
 

@@ -284,7 +284,7 @@
       <Dashboard ativo={aba === "dashboard"} {abrirControle} />
     </div>
     <div data-aba="blitzes" id="painel-blitzes" role="tabpanel" aria-labelledby="aba-blitzes" class:oculto={aba !== "blitzes"}>
-      <Blitzes ativo={aba === "blitzes"} />
+      <Blitzes ativo={aba === "blitzes"} {abrirControle} />
     </div>
     <div data-aba="controle" id="painel-controle" role="tabpanel" aria-labelledby="aba-controle" class:oculto={aba !== "controle"}>
       <Controle ativo={aba === "controle"} alvo={alvoControle} />
