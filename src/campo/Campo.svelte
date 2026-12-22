@@ -647,21 +647,45 @@
   {/if}
 
   {#if modo === null}
-    <section class="painel escolha-modo" aria-labelledby="titulo-modo">
-      <div class="cabecalho-painel">
-        <div>
-          <h2 id="titulo-modo">Nova blitz</h2>
-          <p>O que você vai verificar agora?</p>
-        </div>
-      </div>
+    <section class="escolha-modo" aria-labelledby="titulo-modo">
+      <header class="escolha-cabecalho">
+        <h2 id="titulo-modo">O que você vai verificar?</h2>
+        <p>Cada blitz cobre um só tipo. Para fazer os dois, registre uma depois da outra.</p>
+      </header>
       <div class="opcoes-modo">
         <button type="button" class="opcao-modo" onclick={() => escolherModo("epi")}>
-          <strong>EPI</strong>
-          <span>Individual: um colaborador de cada vez. A equipe é informada junto com o nome da pessoa.</span>
+          <span class="opcao-icone" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 20a9 9 0 0 1 18 0" />
+              <path d="M12 12v8M20 12v8" />
+              <rect x="4" y="20" width="24" height="3.5" rx="1.75" />
+            </svg>
+          </span>
+          <span class="opcao-texto">
+            <strong class="opcao-titulo">EPI</strong>
+            <span class="opcao-nome">Equipamento de proteção individual</span>
+            <span class="opcao-detalhe">Um colaborador por vez. Informe a equipe e o nome da pessoa.</span>
+          </span>
+          <svg class="opcao-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
         </button>
         <button type="button" class="opcao-modo" onclick={() => escolherModo("epc")}>
-          <strong>EPC</strong>
-          <span>Da equipe: os materiais da equipe e o nome dos membros.</span>
+          <span class="opcao-icone" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 6h4l5 18H9z" />
+              <path d="M12.1 13h7.8M10.5 18.5h11" />
+              <rect x="6" y="24" width="20" height="3.5" rx="1.75" />
+            </svg>
+          </span>
+          <span class="opcao-texto">
+            <strong class="opcao-titulo">EPC</strong>
+            <span class="opcao-nome">Equipamento de proteção coletiva</span>
+            <span class="opcao-detalhe">Os materiais da equipe e o nome dos membros.</span>
+          </span>
+          <svg class="opcao-seta" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m9 6 6 6-6 6" />
+          </svg>
         </button>
       </div>
     </section>
@@ -1085,43 +1109,145 @@
     margin: 0;
   }
 
-  /* Primeira tela da blitz: EPI ou EPC, dois botões grandes um sobre o outro */
+  /* Primeira tela da blitz: EPI ou EPC. Duas linhas grandes, cada uma um botão, direto sobre o fundo (sem painel em volta). */
+  .escolha-modo {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-top: 8px;
+  }
+
+  .escolha-cabecalho h2 {
+    margin: 0 0 8px;
+    font-size: 2rem;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+
+  .escolha-cabecalho p {
+    margin: 0;
+    max-width: 42ch;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
   .opcoes-modo {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 12px;
   }
 
   .opcao-modo {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    min-height: 96px;
-    padding: 16px;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 14px;
+    min-height: 112px;
+    padding: 16px 14px 16px 16px;
     background: var(--superficie-elevada);
-    border: 1px solid var(--borda-forte);
-    border-radius: var(--raio-etiqueta);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra);
     color: var(--tinta);
     text-align: left;
     cursor: pointer;
-    transition: background-color 160ms ease, border-color 160ms ease;
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms ease,
+      background-color 180ms ease,
+      box-shadow 180ms ease;
   }
 
-  .opcao-modo:hover,
-  .opcao-modo:focus-visible {
-    border-color: var(--primaria);
+  .opcao-modo:active {
+    transform: scale(0.985);
     background: var(--primaria-suave);
+    border-color: var(--primaria);
   }
 
-  .opcao-modo strong {
+  .opcao-modo:focus-visible {
+    outline: 2px solid var(--primaria);
+    outline-offset: 3px;
+  }
+
+  @media (hover: hover) {
+    .opcao-modo:hover {
+      transform: translateY(-2px);
+      border-color: var(--primaria);
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    }
+
+    .opcao-modo:hover .opcao-seta {
+      transform: translateX(3px);
+      color: var(--primaria);
+    }
+  }
+
+  .opcao-icone {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    background: var(--primaria-suave);
+    border-radius: var(--raio);
+    color: var(--primaria);
+  }
+
+  .opcao-icone svg {
+    width: 34px;
+    height: 34px;
+  }
+
+  .opcao-texto {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .opcao-titulo {
     font-family: var(--fonte-titulo);
-    font-size: 1.6rem;
-    letter-spacing: 0.06em;
+    font-size: 2.1rem;
+    line-height: 1;
+    letter-spacing: 0.05em;
   }
 
-  .opcao-modo span {
-    color: var(--tinta-suave);
+  .opcao-nome {
+    margin-top: 2px;
+    font-family: var(--fonte-titulo);
+    font-size: 0.8rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--primaria);
+  }
+
+  .opcao-detalhe {
+    margin-top: 6px;
     font-size: 0.95rem;
+    line-height: 1.4;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
+  .opcao-seta {
+    width: 24px;
+    height: 24px;
+    color: var(--tinta-suave);
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 180ms ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .opcao-modo,
+    .opcao-seta {
+      transition: none;
+    }
+
+    .opcao-modo:hover,
+    .opcao-modo:active {
+      transform: none;
+    }
   }
 
   .cabecalho-painel h2 .chip {
