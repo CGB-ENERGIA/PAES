@@ -105,6 +105,7 @@ O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC
 Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracteres) e de **1 a 3 fotos** tiradas no fim da inspeção, como evidência.
 
 - O nome fica guardado no celular (`localStorage`) e já vem preenchido na próxima blitz. As fotos não: cada blitz tira as suas.
+- **No EPI individual não há campo de inspetor**: o próprio colaborador consta como inspetor (o nome é cortado em 80 caracteres). O campo existe só no EPC.
 - A foto é reduzida no celular (lado maior de 1600 px, JPEG de até 3 MB) e enviada para o bucket privado `evidencias` do Supabase Storage, em `campo/<uuid>.jpg`. O painel mostra as miniaturas no detalhe da blitz, em Blitzes, por links assinados que valem 1 hora.
 - Funciona sem conexão: a blitz e as fotos ficam juntas na fila do celular (IndexedDB) e sobem na ordem certa, fotos primeiro, quando a conexão volta. A lista de pendentes mostra "Inspetor X · N fotos".
 - Blitz anteriores à exigência aparecem no histórico como "sem fotos".

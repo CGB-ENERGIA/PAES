@@ -165,6 +165,10 @@
   const pessoaNormalizada = $derived(pessoa.replace(/\s+/g, " ").trim());
   const pessoaValida = $derived(pessoaNormalizada.length >= 3 && pessoaNormalizada.length <= 120);
 
+  // No EPI individual o inspetor é o próprio colaborador, então o campo só existe no EPC.
+  const inspetorDaBlitz = $derived(modo === "epi" ? pessoaNormalizada.slice(0, INSPETOR_MAXIMO) : inspetorNormalizado);
+  const inspetorOk = $derived(modo === "epi" ? pessoaValida : inspetorValido);
+
   // GOMAN com EPC: pede o nome do encarregado no lugar dos colaboradores. O servidor guarda o nome na lista de nomes
   // da blitz, então ele vale como o único "colaborador" dela.
   const porEncarregado = $derived(blitzDoEncarregado(escopo, modo === "epc" ? processoDaBlitz : null));
@@ -185,6 +189,7 @@
   );
   const respondidos = $derived(itensDoModo.filter((item) => escolhas[item.id]).length);
   const faltam = $derived(itensDoModo.length - respondidos);
+  const percentual = $derived(itensDoModo.length > 0 ? Math.round((respondidos / itensDoModo.length) * 100) : 0);
 
   function escolherModo(novo: "epi" | "epc") {
     modo = novo;
@@ -212,7 +217,7 @@
       nomesDaBlitz.length > 0 &&
       itensDoModo.length > 0 &&
       faltam === 0 &&
-      inspetorValido &&
+      inspetorOk &&
       fotos.length >= FOTOS_MINIMO &&
       !processandoFoto,
   );
@@ -224,7 +229,7 @@
     if (prefixoNormalizado && !tipoId) lista.push("tipo");
     if (prefixoNormalizado && !processoDaBlitz) lista.push("processo");
     if (nomesDaBlitz.length === 0) lista.push(porEncarregado ? "encarregado" : "colaborador");
-    if (!inspetorValido) lista.push("inspetor");
+    if (modo === "epc" && !inspetorValido) lista.push("inspetor");
     if (tipoId && faltam > 0) lista.push(`${faltam} ${faltam === 1 ? "item" : "itens"}`);
     if (fotos.length < FOTOS_MINIMO || processandoFoto) lista.push("foto");
     return lista;
@@ -465,7 +470,7 @@
     const fotosParaEnvio: FotoPendente[] = fotos.map((foto) => ({ id: foto.id, blob: foto.blob }));
     const blitz: NovaBlitz = {
       idCliente: crypto.randomUUID(),
-      inspetor: inspetorNormalizado,
+      inspetor: inspetorDaBlitz,
       // O caminho de cada foto vem do identificador gerado aqui, então vale igual enviando agora ou depois.
       fotos: fotosParaEnvio.map((foto) => caminhoDaFoto(foto.id)),
       // A lista de materiais que este celular usou. Itens criados depois dela não são exigidos desta blitz.
@@ -606,6 +611,19 @@
   </div>
 {/if}
 
+{#snippet iconeSituacao(valor: Situacao)}
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    {#if valor === "ok"}
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    {:else if valor === "nao_ok"}
+      <path d="M7 7h11l-3-3M17 17H6l3 3" />
+    {:else}
+      <circle cx="12" cy="12" r="8" />
+      <path d="M8.5 12h7" />
+    {/if}
+  </svg>
+{/snippet}
+
 <main class="campo">
   {#if pendentes.length > 0}
     <section class="painel pendentes" aria-label="Blitz aguardando envio">
@@ -691,90 +709,85 @@
     </section>
   {:else}
   <form
-    class="painel formulario"
+    class="formulario"
     novalidate
     onsubmit={(evento) => {
       evento.preventDefault();
       registrar();
     }}
   >
-    <div class="cabecalho-painel">
-      <div>
-        <h2>Nova blitz <span class="chip" class:chip-epi={modo === "epi"} class:chip-epc={modo === "epc"}>{modo === "epi" ? "EPI" : "EPC"}</span></h2>
-        <p>
-          {#if modo === "epi"}
-            Confira os EPIs do colaborador e marque a situação de cada um.
-          {:else}
-            Confira cada material exigido para a equipe e marque a situação de todos.
-          {/if}
-        </p>
-      </div>
-      <button type="button" class="botao-secundario" onclick={voltarParaEscolha}>Trocar</button>
-    </div>
+    <header class="form-topo">
+      <button type="button" class="voltar" onclick={voltarParaEscolha}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 6-6 6 6 6" />
+        </svg>
+        Trocar
+      </button>
+      <h2>Blitz de {modo === "epi" ? "EPI" : "EPC"}</h2>
+      <p>
+        {#if modo === "epi"}
+          Um colaborador por vez: confira os EPIs dele e marque a situação de cada um.
+        {:else}
+          Confira cada material exigido para a equipe e marque a situação de todos.
+        {/if}
+      </p>
+    </header>
 
-    <label class="rotulo">
-      Data
-      <input type="date" bind:value={data} required />
-    </label>
+    <section class="bloco" aria-labelledby="titulo-equipe">
+      <h3 id="titulo-equipe">Equipe</h3>
 
-    <label class="rotulo">
-      Inspetor
-      <input
-        type="text"
-        bind:value={inspetor}
-        maxlength={INSPETOR_MAXIMO}
-        autocomplete="name"
-        placeholder="Nome de quem faz a inspeção"
-        required
-      />
-    </label>
-
-    <div class="rotulo">
-      <span>Prefixo da equipe</span>
-      <BuscaEquipe id="prefixo-campo" bind:valor={prefixo} {equipes} {nomeTipo} />
-    </div>
-
-    <label class="rotulo">
-      Tipo de equipe
-      <select
-        value={tipoId ?? ""}
-        onchange={(evento) => (tipoEscolhido = evento.currentTarget.value)}
-        disabled={Boolean(equipeCadastrada?.tipoId)}
-        required
-      >
-        <option value="" disabled>Selecione o tipo</option>
-        {#each materiais.tipos as tipo (tipo.id)}
-          <option value={tipo.id}>{tipo.nome}</option>
-        {/each}
-      </select>
-    </label>
-    {#if equipeCadastrada?.tipoId}
-      <p class="nota">Equipe cadastrada como <strong>{nomeTipo(tipoId)}</strong>. O tipo vem do cadastro.</p>
-    {:else if prefixoNormalizado && tipoId}
-      <p class="nota">Equipe nova: o tipo escolhido vai para o cadastro com esta blitz.</p>
-    {/if}
-
-    {#if prefixoNormalizado}
       <label class="rotulo">
-        Processo
+        Data
+        <input type="date" bind:value={data} required />
+      </label>
+
+      <div class="rotulo">
+        <span>Prefixo da equipe</span>
+        <BuscaEquipe id="prefixo-campo" bind:valor={prefixo} {equipes} {nomeTipo} />
+      </div>
+
+      <label class="rotulo">
+        Tipo de equipe
         <select
-          value={processoDaBlitz ?? ""}
-          onchange={(evento) => (processoEscolhido = evento.currentTarget.value)}
-          disabled={Boolean(equipeCadastrada?.processo)}
+          value={tipoId ?? ""}
+          onchange={(evento) => (tipoEscolhido = evento.currentTarget.value)}
+          disabled={Boolean(equipeCadastrada?.tipoId)}
           required
         >
-          <option value="" disabled>Selecione o processo</option>
-          {#each PROCESSOS as nome (nome)}
-            <option value={nome}>{nome}</option>
+          <option value="" disabled>Selecione o tipo</option>
+          {#each materiais.tipos as tipo (tipo.id)}
+            <option value={tipo.id}>{tipo.nome}</option>
           {/each}
         </select>
       </label>
-    {/if}
+      {#if equipeCadastrada?.tipoId}
+        <p class="nota">Equipe cadastrada como <strong>{nomeTipo(tipoId)}</strong>. O tipo vem do cadastro.</p>
+      {:else if prefixoNormalizado && tipoId}
+        <p class="nota">Equipe nova: o tipo escolhido vai para o cadastro com esta blitz.</p>
+      {/if}
 
-    {#if modo === "epi"}
-      <!-- EPI individual: uma pessoa por blitz; a equipe fica para a próxima -->
-      <div class="bloco-colaboradores">
-        <span class="rotulo-texto">Colaborador</span>
+      {#if prefixoNormalizado}
+        <label class="rotulo">
+          Processo
+          <select
+            value={processoDaBlitz ?? ""}
+            onchange={(evento) => (processoEscolhido = evento.currentTarget.value)}
+            disabled={Boolean(equipeCadastrada?.processo)}
+            required
+          >
+            <option value="" disabled>Selecione o processo</option>
+            {#each PROCESSOS as nome (nome)}
+              <option value={nome}>{nome}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+    </section>
+
+    <section class="bloco" aria-labelledby="titulo-pessoas">
+      {#if modo === "epi"}
+        <!-- EPI individual: uma pessoa por blitz; a equipe fica para a próxima -->
+        <h3 id="titulo-pessoas">Colaborador</h3>
         <div class="linha-colaborador">
           <BuscaColaborador id="colaborador-epi" rotulo="Nome do colaborador" {sugestoes} bind:valor={pessoa} />
           {#if pessoaValida && !sugestoes.includes(pessoaNormalizada)}
@@ -790,12 +803,13 @@
             </div>
           {/if}
         </div>
-        <p class="nota">Cada colaborador é uma blitz. Depois de registrar, a equipe continua preenchida para o próximo.</p>
-      </div>
-    {:else if porEncarregado}
-      <!-- GOMAN, EPC: o encarregado no lugar da lista de colaboradores -->
-      <div class="bloco-colaboradores">
-        <span class="rotulo-texto">Encarregado da equipe</span>
+        <p class="nota">
+          Cada colaborador é uma blitz, e ele mesmo consta como inspetor. Depois de registrar, a equipe continua
+          preenchida para o próximo.
+        </p>
+      {:else if porEncarregado}
+        <!-- GOMAN, EPC: o encarregado no lugar da lista de colaboradores -->
+        <h3 id="titulo-pessoas">Encarregado da equipe</h3>
         <div class="linha-colaborador">
           <BuscaColaborador id="encarregado" rotulo="Nome do encarregado" {sugestoes} bind:valor={encarregado} />
           {#if encarregadoValido && !sugestoes.includes(encarregadoNormalizado)}
@@ -812,175 +826,199 @@
           {/if}
         </div>
         <p class="nota">Checklist de EPC na GOMAN: informe o encarregado da equipe.</p>
-      </div>
-    {:else}
-    <div class="bloco-colaboradores">
-      <span class="rotulo-texto">Colaboradores da equipe</span>
-      {#each colaboradores as _nome, indice (indice)}
-        <div class="linha-colaborador">
-          <BuscaColaborador
-            id={`colaborador-${indice}`}
-            rotulo={`Colaborador ${indice + 1}`}
-            {sugestoes}
-            bind:valor={colaboradores[indice]}
-          />
-          {#if colaboradores[indice]?.trim().length >= 3 && !sugestoes.includes(colaboradores[indice].trim()) || colaboradores.length > 1}
-            <div class="acoes-colaborador">
-              {#if colaboradores[indice]?.trim().length >= 3 && !sugestoes.includes(colaboradores[indice].trim())}
-                <button
-                  type="button"
-                  class="botao-secundario"
-                  disabled={solicitando}
-                  onclick={() => solicitarCadastro(colaboradores[indice].trim())}
-                >
-                  Solicitar cadastro
-                </button>
-              {/if}
-              {#if colaboradores.length > 1}
-                <button
-                  type="button"
-                  class="botao-perigo"
-                  onclick={() => (colaboradores = colaboradores.filter((_item, posicao) => posicao !== indice))}
-                >
-                  Remover
-                </button>
-              {/if}
-            </div>
-          {/if}
-        </div>
-      {/each}
-      {#if colaboradores.length < LIMITE_COLABORADORES}
-        <button type="button" class="botao-secundario" onclick={() => (colaboradores = [...colaboradores, ""])}>
-          Adicionar colaborador
-        </button>
+      {:else}
+        <h3 id="titulo-pessoas">Colaboradores da equipe</h3>
+        {#each colaboradores as _nome, indice (indice)}
+          <div class="linha-colaborador">
+            <BuscaColaborador
+              id={`colaborador-${indice}`}
+              rotulo={`Colaborador ${indice + 1}`}
+              {sugestoes}
+              bind:valor={colaboradores[indice]}
+            />
+            {#if colaboradores[indice]?.trim().length >= 3 && !sugestoes.includes(colaboradores[indice].trim()) || colaboradores.length > 1}
+              <div class="acoes-colaborador">
+                {#if colaboradores[indice]?.trim().length >= 3 && !sugestoes.includes(colaboradores[indice].trim())}
+                  <button
+                    type="button"
+                    class="botao-secundario"
+                    disabled={solicitando}
+                    onclick={() => solicitarCadastro(colaboradores[indice].trim())}
+                  >
+                    Solicitar cadastro
+                  </button>
+                {/if}
+                {#if colaboradores.length > 1}
+                  <button
+                    type="button"
+                    class="botao-perigo"
+                    onclick={() => (colaboradores = colaboradores.filter((_item, posicao) => posicao !== indice))}
+                  >
+                    Remover
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#if colaboradores.length < LIMITE_COLABORADORES}
+          <button type="button" class="botao-secundario" onclick={() => (colaboradores = [...colaboradores, ""])}>
+            Adicionar colaborador
+          </button>
+        {/if}
       {/if}
-    </div>
-    {/if}
+    </section>
 
     {#if tipoId}
-      <div class="progresso">
-        <span class="texto-suave">
-          {modo === "epi" ? "EPI" : "EPC"}:
-          <span class="codigo">{respondidos}/{itensDoModo.length}</span> respondidos
-        </span>
-        <button type="button" class="botao-secundario" onclick={marcarRestantesOk} disabled={faltam === 0}>
-          Marcar restantes como OK
-        </button>
-      </div>
+      <section class="checklist-bloco" aria-labelledby="titulo-checklist">
+        <div class="checklist-cabecalho">
+          <h3 id="titulo-checklist">Checklist de {modo === "epi" ? "EPI" : "EPC"}</h3>
+          <span class="codigo contagem">{respondidos}/{itensDoModo.length}</span>
+        </div>
+        <div
+          class="progresso-barra"
+          role="progressbar"
+          aria-label="Itens respondidos"
+          aria-valuemin="0"
+          aria-valuemax={itensDoModo.length}
+          aria-valuenow={respondidos}
+        >
+          <span class="progresso-preenchido" style:width={`${percentual}%`}></span>
+        </div>
+        <div class="checklist-acoes">
+          <button type="button" class="botao-secundario" onclick={marcarRestantesOk} disabled={faltam === 0}>
+            Marcar restantes como OK
+          </button>
+          <details class="legenda-situacoes">
+            <summary>O que significa cada situação?</summary>
+            <dl>
+              <dt>OK</dt>
+              <dd>a quantidade exigida está na equipe, sem defeito.</dd>
+              <dt>Faltante</dt>
+              <dd>a unidade não está na equipe.</dd>
+              <dt>Troca</dt>
+              <dd>a unidade está na equipe, mas danificada e precisa ser trocada.</dd>
+            </dl>
+          </details>
+        </div>
 
-      <details class="legenda-situacoes">
-        <summary>O que significa cada situação?</summary>
-        <dl>
-          <dt>OK</dt>
-          <dd>a quantidade exigida está na equipe, sem defeito.</dd>
-          <dt>Faltante</dt>
-          <dd>a unidade não está na equipe.</dd>
-          <dt>Troca</dt>
-          <dd>a unidade está na equipe, mas danificada e precisa ser trocada.</dd>
-        </dl>
-      </details>
+        {#if antesDaMarcacao}
+          <p class="desfazer" role="status">
+            Itens marcados como OK.
+            <button type="button" class="botao-secundario" onclick={desfazerMarcacao}>Desfazer</button>
+          </p>
+        {/if}
 
-      {#if antesDaMarcacao}
-        <p class="desfazer" role="status">
-          Itens marcados como OK.
-          <button type="button" class="botao-secundario" onclick={desfazerMarcacao}>Desfazer</button>
-        </p>
-      {/if}
-
-      <ol class="checklist">
-        {#each itensDoModo as item (item.id)}
-          {@const escolha = escolhas[item.id]}
-          {@const exigida = exigidaDe(item)}
-          <li class="etiqueta item">
-            <div class="item-topo">
-              <span class="numero codigo">{String(itensDoModo.indexOf(item) + 1).padStart(2, "0")}</span>
-              <div class="item-texto">
-                <span class="item-descricao">{item.descricao}</span>
-                <span class="item-meta">
-                  <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>{item.grupo}</span>
-                  <span>Exigidos{modo === "epi" ? " por colaborador" : ""}: <strong class="codigo">{exigida}</strong></span>
-                </span>
+        <ol class="checklist">
+          {#each itensDoModo as item (item.id)}
+            {@const escolha = escolhas[item.id]}
+            {@const exigida = exigidaDe(item)}
+            <li class="item-campo" data-estado={escolha?.situacao}>
+              <div class="item-topo">
+                <span class="numero codigo">{String(itensDoModo.indexOf(item) + 1).padStart(2, "0")}</span>
+                <div class="item-texto">
+                  <span class="item-descricao">{item.descricao}</span>
+                  <span class="item-meta">
+                    Exigidos{modo === "epi" ? " por colaborador" : ""}: <strong class="codigo">{exigida}</strong>
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <div class="segmentos" role="group" aria-label={`Situação de ${item.descricao}`}>
-              {#each opcoes as opcao (opcao.valor)}
-                <button
-                  type="button"
-                  class="segmento"
-                  data-situacao={opcao.valor}
-                  class:ativo={escolha?.situacao === opcao.valor}
-                  aria-pressed={escolha?.situacao === opcao.valor}
-                  onclick={() => escolher(item, opcao.valor)}
-                >
-                  {opcao.rotulo}
-                </button>
-              {/each}
-            </div>
+              <div class="segmentos" role="group" aria-label={`Situação de ${item.descricao}`}>
+                {#each opcoes as opcao (opcao.valor)}
+                  <button
+                    type="button"
+                    class="segmento"
+                    data-situacao={opcao.valor}
+                    class:ativo={escolha?.situacao === opcao.valor}
+                    aria-pressed={escolha?.situacao === opcao.valor}
+                    onclick={() => escolher(item, opcao.valor)}
+                  >
+                    {@render iconeSituacao(opcao.valor)}
+                    {opcao.rotulo}
+                  </button>
+                {/each}
+              </div>
 
-            {#if escolha && escolha.situacao !== "ok" && exigida > 1}
-              <p class="quantidade-resumo">
-                {escolha.situacao === "faltante" ? "Faltam" : "Com troca"}:
-                <strong class="codigo">{escolha.quantidade}</strong> de {exigida}
-                <span class="texto-suave">· toque em {escolha.situacao === "faltante" ? "Faltante" : "Troca"} para alterar</span>
-              </p>
-            {/if}
+              {#if escolha && escolha.situacao !== "ok" && exigida > 1}
+                <p class="quantidade-resumo">
+                  {escolha.situacao === "faltante" ? "Faltam" : "Com troca"}:
+                  <strong class="codigo">{escolha.quantidade}</strong> de {exigida}
+                  <span class="texto-suave">· toque em {escolha.situacao === "faltante" ? "Faltante" : "Troca"} para alterar</span>
+                </p>
+              {/if}
 
-            {#if escolha && escolha.situacao !== "ok" && item.grupo === "EPC"}
-              <input
-                class="observacao"
-                bind:value={escolhas[item.id].observacao}
-                placeholder="Observação (opcional)"
-                aria-label={`Observação sobre ${item.descricao}`}
-                maxlength="500"
-              />
-            {/if}
-          </li>
-        {:else}
-          <li class="texto-suave">
-            Nenhum {modo === "epi" ? "EPI" : "EPC"} exigido para este tipo de equipe.
-          </li>
-        {/each}
-      </ol>
+              {#if escolha && escolha.situacao !== "ok" && item.grupo === "EPC"}
+                <input
+                  class="observacao"
+                  bind:value={escolhas[item.id].observacao}
+                  placeholder="Observação (opcional)"
+                  aria-label={`Observação sobre ${item.descricao}`}
+                  maxlength="500"
+                />
+              {/if}
+            </li>
+          {:else}
+            <li class="texto-suave">
+              Nenhum {modo === "epi" ? "EPI" : "EPC"} exigido para este tipo de equipe.
+            </li>
+          {/each}
+        </ol>
+      </section>
     {:else}
       <p class="nota">Escolha a equipe, ou o tipo da equipe nova, para ver os materiais exigidos.</p>
     {/if}
 
-    <section class="evidencia" aria-labelledby="evidencia-titulo">
+    <section class="bloco evidencia" aria-labelledby="evidencia-titulo">
       <h3 id="evidencia-titulo">Evidência da inspeção</h3>
-      <p class="texto-suave">
-        Ao terminar, tire de {FOTOS_MINIMO} a {FOTOS_MAXIMO} fotos {modo === "epi" ? "do colaborador e dos EPIs" : "da equipe e dos materiais"}.
-      </p>
-      {#if fotos.length > 0}
-        <ul class="fotos">
-          {#each fotos as foto, posicao (foto.id)}
-            <li class="foto">
-              <img src={foto.url} alt={`Foto ${posicao + 1} da inspeção`} />
-              <button
-                type="button"
-                class="foto-remover"
-                aria-label={`Remover foto ${posicao + 1}`}
-                onclick={() => removerFoto(foto.id)}
-              >
-                Remover
-              </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if fotos.length < FOTOS_MAXIMO}
-        <label class="botao-secundario botao-foto" class:desativado={processandoFoto}>
-          {processandoFoto ? "Preparando foto..." : fotos.length === 0 ? "Tirar foto" : "Tirar outra foto"}
+      {#if modo === "epc"}
+        <label class="rotulo">
+          Inspetor
           <input
-            type="file"
-            accept="image/*"
-            capture="environment"
-            multiple
-            disabled={processandoFoto}
-            onchange={aoEscolherFotos}
+            type="text"
+            bind:value={inspetor}
+            maxlength={INSPETOR_MAXIMO}
+            autocomplete="name"
+            placeholder="Nome de quem faz a inspeção"
+            required
           />
         </label>
       {/if}
+      <p class="texto-suave">
+        Ao terminar, tire de {FOTOS_MINIMO} a {FOTOS_MAXIMO} fotos {modo === "epi" ? "do colaborador e dos EPIs" : "da equipe e dos materiais"}.
+      </p>
+      <div class="fotos">
+        {#each fotos as foto, posicao (foto.id)}
+          <div class="foto">
+            <img src={foto.url} alt={`Foto ${posicao + 1} da inspeção`} />
+            <button
+              type="button"
+              class="foto-remover"
+              aria-label={`Remover foto ${posicao + 1}`}
+              onclick={() => removerFoto(foto.id)}
+            >
+              Remover
+            </button>
+          </div>
+        {/each}
+        {#if fotos.length < FOTOS_MAXIMO}
+          <label class="foto-nova" class:desativado={processandoFoto}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.2-2h5.6L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
+              <circle cx="12" cy="13" r="3.2" />
+            </svg>
+            <span>{processandoFoto ? "Preparando..." : fotos.length === 0 ? "Tirar foto" : "Outra foto"}</span>
+            <input
+              type="file"
+              accept="image/*"
+              capture="environment"
+              multiple
+              disabled={processandoFoto}
+              onchange={aoEscolherFotos}
+            />
+          </label>
+        {/if}
+      </div>
       {#if erroFoto}
         <p class="mensagem mensagem-erro" role="alert">{erroFoto}</p>
       {/if}
@@ -1029,79 +1067,90 @@
 <Avisos />
 
 <style>
-  /* Evidência: fotos tiradas ao final, em miniaturas quadradas, com o botão de tirar mais embaixo */
-  .evidencia {
-    display: grid;
-    gap: 0.6rem;
-  }
-
-  .evidencia h3 {
-    margin: 0;
-    font-family: var(--fonte-titulo);
-    font-size: 1rem;
-  }
-
+  /* Evidência: o inspetor (só no EPC) e as fotos, em quadrados; o último quadrado é o botão de tirar mais uma */
   .evidencia p {
     margin: 0;
   }
 
   .fotos {
-    list-style: none;
-    margin: 0;
-    padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr));
-    gap: 0.6rem;
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: 10px;
   }
 
   .foto {
     display: grid;
-    gap: 0.3rem;
+    gap: 6px;
   }
 
   .foto img {
     width: 100%;
     aspect-ratio: 1;
     object-fit: cover;
-    border: 1px solid var(--tinta-suave);
-    border-radius: 4px;
-    background: #0001;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    background: var(--superficie);
   }
 
   .foto-remover {
-    min-height: 2.75rem;
-    border: 1px solid var(--tinta-suave);
-    border-radius: 4px;
+    min-height: 40px;
     background: transparent;
-    color: inherit;
+    border: 1px solid var(--borda-forte);
+    border-radius: var(--raio);
+    color: var(--tinta-suave);
     font: inherit;
     cursor: pointer;
   }
 
-  .botao-foto {
+  .foto-nova {
     position: relative;
-    display: inline-flex;
+    display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    min-height: 3rem;
+    gap: 8px;
+    aspect-ratio: 1;
+    min-height: 7.5rem;
+    background: var(--superficie);
+    border: 1.5px dashed var(--borda-forte);
+    border-radius: var(--raio);
+    color: var(--tinta-suave);
+    font-family: var(--fonte-titulo);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
     cursor: pointer;
+    transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
   }
 
-  .botao-foto.desativado {
+  .foto-nova svg {
+    width: 30px;
+    height: 30px;
+  }
+
+  @media (hover: hover) {
+    .foto-nova:hover {
+      border-color: var(--primaria);
+      color: var(--primaria);
+      background: var(--primaria-suave);
+    }
+  }
+
+  .foto-nova.desativado {
     opacity: 0.6;
     cursor: progress;
   }
 
-  /* O seletor de arquivo fica escondido; o rótulo inteiro é o botão, e o teclado ainda alcança o campo. */
-  .botao-foto input {
+  /* O seletor de arquivo fica escondido; o quadrado inteiro é o botão, e o teclado ainda alcança o campo. */
+  .foto-nova input {
     position: absolute;
     inset: 0;
     opacity: 0;
     cursor: inherit;
   }
 
-  .botao-foto:focus-within {
-    outline: 2px solid currentColor;
+  .foto-nova:focus-within {
+    outline: 3px solid var(--primaria);
     outline-offset: 2px;
   }
 
@@ -1250,10 +1299,6 @@
     }
   }
 
-  .cabecalho-painel h2 .chip {
-    vertical-align: middle;
-  }
-
   .quantidade-resumo {
     margin: 0;
     font-size: 0.95rem;
@@ -1333,35 +1378,10 @@
     gap: 16px;
   }
 
-  .formulario,
   .pendentes {
     display: flex;
     flex-direction: column;
     gap: 14px;
-  }
-
-  .bloco-colaboradores,
-  .progresso {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .progresso {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-
-
-  .rotulo-texto {
-    font-family: var(--fonte-titulo);
-    font-size: 0.85rem;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--tinta-suave);
   }
 
   /* Nome ocupa a largura toda; as ações ficam numa linha abaixo, sem apertar o campo no celular */
@@ -1403,10 +1423,232 @@
     gap: 12px;
   }
 
-  .item {
+  /* ---------- Formulário da blitz ---------- */
+
+  .formulario {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 16px;
+  }
+
+  .form-topo {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .form-topo h2 {
+    margin: 6px 0 0;
+    font-size: 2rem;
+    line-height: 1.05;
+  }
+
+  .form-topo p {
+    max-width: 46ch;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
+  .voltar {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 40px;
+    margin-left: -8px;
+    padding: 0 10px 0 6px;
+    background: transparent;
+    border: 0;
+    border-radius: var(--raio);
+    color: var(--tinta-suave);
+    font-weight: 500;
+    transition: color 160ms ease, background-color 160ms ease;
+  }
+
+  .voltar:hover {
+    color: var(--tinta);
+    background: var(--superficie-elevada);
+  }
+
+  .voltar svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* Grupo de campos: uma superfície com o título do grupo */
+  .bloco {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 18px;
+    background: var(--superficie-elevada);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra);
+  }
+
+  .bloco h3,
+  .checklist-cabecalho h3 {
+    margin: 0;
+    font-family: var(--fonte-titulo);
+    font-size: 1.25rem;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+
+  .formulario :global(input:not([type="file"]):not([type="checkbox"]):not([type="radio"])),
+  .formulario :global(select) {
+    min-height: 48px;
+    padding: 10px 14px;
+    background: var(--superficie);
+  }
+
+  .nota {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.45;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
+  /* ---------- Checklist ---------- */
+
+  .checklist-bloco {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .checklist-cabecalho {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .contagem {
+    font-size: 1.05rem;
+    color: var(--tinta-suave);
+  }
+
+  .progresso-barra {
+    height: 6px;
+    overflow: hidden;
+    background: var(--borda);
+    border-radius: 3px;
+  }
+
+  .progresso-preenchido {
+    display: block;
+    height: 100%;
+    background: var(--primaria);
+    border-radius: 3px;
+    transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .checklist-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+  }
+
+  .checklist-acoes .legenda-situacoes {
+    margin: 0;
+  }
+
+  .item-campo {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    background: var(--superficie-elevada);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    transition: border-color 180ms ease, background-color 180ms ease;
+  }
+
+  .item-campo[data-estado="ok"] {
+    border-color: var(--ok);
+  }
+
+  .item-campo[data-estado="nao_ok"] {
+    border-color: var(--atencao);
+  }
+
+  .item-campo[data-estado="faltante"] {
+    border-color: var(--falta);
+  }
+
+  .item-descricao {
+    font-weight: 600;
+    font-size: 1.02rem;
+    line-height: 1.3;
+  }
+
+  /* Três situações num controle só: o ativo ganha a cor do estado (verde, âmbar, vermelho) */
+  .segmentos {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    overflow: hidden;
+    background: var(--superficie);
+    border: 1px solid var(--borda-forte);
+    border-radius: var(--raio);
+  }
+
+  .segmento {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 48px;
+    padding: 0 6px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    color: var(--tinta-suave);
+    font-family: var(--fonte-titulo);
+    font-weight: 600;
+    font-size: 1rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    transition: background-color 160ms ease, color 160ms ease;
+  }
+
+  .segmento + .segmento {
+    border-left: 1px solid var(--borda);
+  }
+
+  .segmento svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  @media (hover: hover) {
+    .segmento:not(.ativo):hover {
+      background: var(--fundo);
+      color: var(--tinta);
+    }
+  }
+
+  .segmento:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .segmento[data-situacao="ok"].ativo {
+    background: var(--ok);
+    color: var(--ok-tinta);
+  }
+
+  .segmento[data-situacao="nao_ok"].ativo {
+    background: var(--atencao);
+    color: var(--atencao-tinta);
+  }
+
+  .segmento[data-situacao="faltante"].ativo {
+    background: var(--falta);
+    color: var(--falta-tinta);
   }
 
   .item-topo {
@@ -1416,6 +1658,7 @@
   }
 
   .numero {
+    padding-top: 2px;
     color: var(--tinta-suave);
   }
 
@@ -1426,50 +1669,8 @@
   }
 
   .item-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
     font-size: 0.88rem;
     color: var(--tinta-suave);
-  }
-
-  .segmentos {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .segmento {
-    min-height: 52px;
-    background: var(--superficie-elevada);
-    border: 1px solid var(--borda-forte);
-    border-radius: var(--raio-etiqueta);
-    color: var(--tinta);
-    font-family: var(--fonte-titulo);
-    font-weight: 600;
-    font-size: 1rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
-  }
-
-  .segmento[data-situacao="ok"].ativo {
-    background: var(--ok-suave);
-    border-color: var(--ok);
-    color: var(--ok-texto);
-  }
-
-  .segmento[data-situacao="nao_ok"].ativo {
-    background: var(--atencao-suave);
-    border-color: var(--atencao);
-    color: var(--tinta);
-  }
-
-  .segmento[data-situacao="faltante"].ativo {
-    background: var(--falta-suave);
-    border-color: var(--falta);
-    color: var(--falta);
   }
 
   .stepper {
@@ -1503,6 +1704,10 @@
     width: 100%;
   }
 
+  .barra-envio > button {
+    flex: none;
+  }
+
   .barra-envio {
     position: sticky;
     bottom: 0;
@@ -1513,7 +1718,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
-    margin: 0 -16px -16px;
+    margin: 0 -12px;
     background: var(--envio-fundo);
     color: var(--envio-texto);
     border-top: 1px solid var(--borda);
@@ -1542,6 +1747,7 @@
   }
 
   .falta {
+    flex: 1 1 10rem;
     min-width: 0;
     font-size: 0.92rem;
     color: var(--envio-suave);
