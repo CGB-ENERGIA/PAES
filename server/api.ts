@@ -15,6 +15,7 @@ import {
 import { normalizarTexto } from "../src/lib/format";
 import type {
   BlitzResumo,
+  CampoEmLote,
   Dashboard,
   Equipe,
   FotoBlitz,
@@ -681,6 +682,46 @@ async function atualizarEquipe(prefixoAtual: string, corpo: Record<string, unkno
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Equipe não encontrada.", 404);
   return resposta(paraEquipe((data as unknown as LinhaEquipe[])[0]));
+}
+
+// Altera um campo em várias equipes de uma vez. Os outros campos de cada uma não são tocados.
+const COLUNA_DO_CAMPO = {
+  tipoId: "tipo_id",
+  processo: "processo",
+  base: "base",
+  grupo: "grupo",
+  status: "status",
+  supervisor: "supervisor",
+  coordenador: "coordenador",
+  gerencia: "gerencia",
+} as const satisfies Record<CampoEmLote, string>;
+const LIMITE_EQUIPES_EM_LOTE = 1000;
+
+async function alterarEquipesEmLote(corpo: Record<string, unknown>): Promise<Response> {
+  const campo = corpo.campo;
+  if (typeof campo !== "string" || !Object.hasOwn(COLUNA_DO_CAMPO, campo)) throw new ErroValidacao("Campo inválido.");
+  const prefixos = Array.isArray(corpo.prefixos) ? [...new Set(corpo.prefixos)] : [];
+  if (prefixos.length === 0 || prefixos.length > LIMITE_EQUIPES_EM_LOTE || prefixos.some((p) => typeof p !== "string" || !p)) {
+    throw new ErroValidacao(`Escolha de 1 a ${LIMITE_EQUIPES_EM_LOTE} equipes.`);
+  }
+  if (campo === "status" && typeof corpo.valor !== "string") throw new ErroValidacao("Status inválido.");
+
+  const coluna = COLUNA_DO_CAMPO[campo as CampoEmLote];
+  const valor = (validarDadosEquipe({ [campo]: corpo.valor ?? null, ...(campo === "status" ? {} : { status: "ativo" }) }) as Record<string, unknown>)[coluna];
+  const alteradas: Equipe[] = [];
+  for (let inicio = 0; inicio < prefixos.length; inicio += LOTE_IDS_BLITZ) {
+    const { data, error } = await db
+      .from("equipes")
+      .update({ [coluna]: valor })
+      .in("prefixo", prefixos.slice(inicio, inicio + LOTE_IDS_BLITZ) as string[])
+      .select(colunasEquipe(usarColunaGrupo()));
+    if (colunaAusente(error)) {
+      throw new ErroValidacao("O grupo ainda não está ativo no banco. Rode a migração 20261209100000_grupo_spot_construcao_spot.sql no Supabase.", 503);
+    }
+    if (error) throw error;
+    alteradas.push(...(data as unknown as LinhaEquipe[]).map(paraEquipe));
+  }
+  return resposta(alteradas);
 }
 
 async function removerEquipe(prefixo: string): Promise<Response> {
@@ -2162,6 +2203,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
 
   if (metodo === "GET" && caminho === "/api/equipes/exportar") return exportarEquipes();
   if (metodo === "POST" && caminho === "/api/equipes/importar") return importarEquipes(req);
+  if (metodo === "POST" && caminho === "/api/equipes/lote") return alterarEquipesEmLote(await lerJson(req));
 
   if (caminho === "/api/equipes") {
     if (metodo === "GET") return resposta(await listarEquipes());

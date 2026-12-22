@@ -1,14 +1,18 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
   import { GRUPOS_EQUIPE, PROCESSOS } from "../compartilhado";
   import { definirGrupos } from "../grupos.svelte";
-  import type { DadosEquipe, Equipe, Materiais, StatusEquipe } from "../tipos";
-  import { cascata, reduzirMovimento } from "../actions/animar";
+  import type { CampoEmLote, Colaborador, DadosEquipe, Equipe, Materiais } from "../tipos";
+  import { normalizarTexto, numero } from "../format";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
+  import { sugerirTipos } from "../sugestaoTipo";
+  import Carregando from "./Carregando.svelte";
   import Colaboradores from "./Colaboradores.svelte";
+  import FichaEquipe from "./FichaEquipe.svelte";
 
   interface Props {
     ativo: boolean;
@@ -16,204 +20,367 @@
 
   let { ativo }: Props = $props();
 
-  const materiais = materiaisJson as Materiais;
+  // O cadastro das equipes. Tocar numa abre a ficha dela; marcando várias, um campo é alterado em todas de uma vez.
+  // Equipe sem tipo fica em destaque: é o tipo que diz o que a blitz cobra.
 
-  // Valores do formulário em texto. Vazio vira nulo ao salvar.
-  interface Rascunho {
-    prefixo: string;
-    nome: string;
-    responsavel: string;
-    supervisor: string;
-    coordenador: string;
-    gerencia: string;
-    base: string;
-    processo: string;
-    grupo: string;
-    status: StatusEquipe;
-    tipoId: string;
-  }
+  const { tipos } = materiaisJson as Materiais;
+  const nomesDosTipos = new Map(tipos.map((tipo) => [tipo.id, tipo.nome]));
+  const nomeTipo = (id: string) => nomesDosTipos.get(id) ?? id;
 
-  function rascunhoVazio(): Rascunho {
-    return {
-      prefixo: "",
-      nome: "",
-      responsavel: "",
-      supervisor: "",
-      coordenador: "",
-      gerencia: "",
-      base: "",
-      processo: "",
-      grupo: "",
-      status: "ativo",
-      tipoId: "",
-    };
-  }
+  type Pagina = "equipes" | "colaboradores";
+  type Mostrar = "todas" | "sem-tipo" | "inativas";
+  type Organizar = "prefixo" | "responsavel" | "base" | "tipo" | "sugestao";
 
-  // Filtros e colunas abertas voltam como o usuário deixou. O formulário em edição não é guardado.
+  // Filtros e organização voltam como o usuário deixou. Seleção e ficha aberta não são guardadas.
   const salvo = lerEstado("equipes", {
+    pagina: "equipes" as Pagina,
+    mostrar: "todas" as Mostrar,
     busca: "",
     filtroProcesso: "",
-    filtroGrupo: "",
     filtroBase: "",
-    filtroStatus: "",
     filtroTipo: "",
-    mostrarDetalhes: false,
+    filtroGrupo: "",
+    organizar: "prefixo" as Organizar,
   });
 
-  let equipes = $state<Equipe[]>([]);
-  let carregando = $state(false);
-  let salvando = $state(false);
-  // Coordenador e gerência ficam recolhidos: a tabela já é larga, e a maioria das consultas não precisa deles.
-  let mostrarDetalhes = $state(salvo.mostrarDetalhes);
-
-  let formAberto = $state(false);
-  let modoEdicao = $state(false);
-  let rascunho = $state<Rascunho>(rascunhoVazio());
-  let formulario: HTMLElement | undefined = $state();
-
+  let pagina = $state<Pagina>(salvo.pagina);
+  let mostrar = $state<Mostrar>(salvo.mostrar);
   let busca = $state(salvo.busca);
   let filtroProcesso = $state(salvo.filtroProcesso);
-  let filtroGrupo = $state(salvo.filtroGrupo);
   let filtroBase = $state(salvo.filtroBase);
-  let filtroStatus = $state(salvo.filtroStatus);
   let filtroTipo = $state(salvo.filtroTipo);
+  let filtroGrupo = $state(salvo.filtroGrupo);
+  let organizar = $state<Organizar>(salvo.organizar);
+  let filtrosAbertos = $state(false);
 
   $effect(() => {
-    guardarEstado("equipes", { busca, filtroProcesso, filtroGrupo, filtroBase, filtroStatus, filtroTipo, mostrarDetalhes });
+    guardarEstado("equipes", { pagina, mostrar, busca, filtroProcesso, filtroBase, filtroTipo, filtroGrupo, organizar });
   });
 
-  const bases = $derived(
-    [...new Set(equipes.map((equipe) => equipe.base).filter((base): base is string => Boolean(base)))].sort(),
-  );
+  // ---- Dados ----
 
-  const filtradas = $derived(
-    equipes.filter((equipe) => {
-      const termo = busca.trim().toUpperCase();
-      if (
-        termo &&
-        !equipe.prefixo.includes(termo) &&
-        !(equipe.nome ?? "").toUpperCase().includes(termo) &&
-        !(equipe.responsavel ?? "").toUpperCase().includes(termo)
-      ) {
-        return false;
-      }
-      if (filtroProcesso && equipe.processo !== filtroProcesso) return false;
-      if (filtroGrupo === "sem" ? equipe.grupo : filtroGrupo && equipe.grupo !== filtroGrupo) return false;
-      if (filtroBase && equipe.base !== filtroBase) return false;
-      if (filtroStatus && equipe.status !== filtroStatus) return false;
-      if (filtroTipo === "sem") return !equipe.tipoId;
-      if (filtroTipo) return equipe.tipoId === filtroTipo;
-      return true;
-    }),
-  );
+  let equipes = $state.raw<Equipe[]>([]);
+  let colaboradores = $state.raw<Colaborador[]>([]);
+  let carregando = $state(false);
+  let carregou = $state(false);
+  let erro = $state<string | null>(null);
 
   $effect(() => {
-    if (ativo) carregar();
+    if (!ativo) return;
+    untrack(() => {
+      void carregar();
+      void carregarColaboradores();
+    });
   });
 
-  function nomeTipo(id: string | null): string {
-    if (!id) return "Sem tipo";
-    return materiais.tipos.find((tipo) => tipo.id === id)?.nome ?? id;
-  }
-
-  function mostrarErro(falha: unknown) {
-    mostrarAviso("erro", falha instanceof Error ? falha.message : "Erro inesperado.");
+  function definirEquipes(lista: Equipe[]) {
+    equipes = [...lista].sort((a, b) => a.prefixo.localeCompare(b.prefixo));
+    // O selo do grupo (SPOT) aparece em outras telas também.
+    definirGrupos(equipes);
   }
 
   async function carregar() {
     carregando = true;
+    erro = null;
     try {
-      equipes = await api.equipes();
-      definirGrupos(equipes);
+      definirEquipes(await api.equipes());
+      carregou = true;
     } catch (falha) {
-      mostrarErro(falha);
+      erro = falha instanceof Error ? falha.message : "Não foi possível carregar as equipes.";
     } finally {
       carregando = false;
     }
   }
 
-  function abrirNovo() {
-    rascunho = rascunhoVazio();
-    modoEdicao = false;
-    abrirFormulario();
-  }
-
-  function abrirEdicao(equipe: Equipe) {
-    rascunho = {
-      prefixo: equipe.prefixo,
-      nome: equipe.nome ?? "",
-      responsavel: equipe.responsavel ?? "",
-      supervisor: equipe.supervisor ?? "",
-      coordenador: equipe.coordenador ?? "",
-      gerencia: equipe.gerencia ?? "",
-      base: equipe.base ?? "",
-      processo: equipe.processo ?? "",
-      grupo: equipe.grupo ?? "",
-      status: equipe.status,
-      tipoId: equipe.tipoId ?? "",
-    };
-    modoEdicao = true;
-    abrirFormulario();
-  }
-
-  function abrirFormulario() {
-    formAberto = true;
-    // Espera o formulário aparecer para levar a tela até ele.
-    queueMicrotask(() => {
-      formulario?.scrollIntoView({ behavior: reduzirMovimento() ? "auto" : "smooth", block: "start" });
-    });
-  }
-
-  function fecharFormulario() {
-    formAberto = false;
-  }
-
-  function dadosDoRascunho(): DadosEquipe {
-    const texto = (valor: string) => valor.trim() || null;
-    return {
-      nome: texto(rascunho.nome),
-      responsavel: texto(rascunho.responsavel),
-      supervisor: texto(rascunho.supervisor),
-      coordenador: texto(rascunho.coordenador),
-      gerencia: texto(rascunho.gerencia),
-      base: texto(rascunho.base),
-      processo: texto(rascunho.processo),
-      grupo: texto(rascunho.grupo),
-      status: rascunho.status,
-      tipoId: rascunho.tipoId || null,
-    };
-  }
-
-  async function salvar() {
-    salvando = true;
-    const prefixo = rascunho.prefixo.trim().toUpperCase();
+  async function carregarColaboradores() {
     try {
-      if (modoEdicao) {
-        await api.atualizarEquipe(prefixo, dadosDoRascunho());
-        mostrarAviso("ok", `Equipe ${prefixo} atualizada.`);
-      } else {
-        await api.criarEquipe({ prefixo, ...dadosDoRascunho() });
-        mostrarAviso("ok", `Equipe ${prefixo} cadastrada.`);
-      }
-      formAberto = false;
-      await carregar();
+      colaboradores = await api.colaboradores();
     } catch (falha) {
-      mostrarErro(falha);
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível carregar os colaboradores.");
+    }
+  }
+
+  const pedidos = $derived(colaboradores.filter((colaborador) => colaborador.status === "pendente").length);
+
+  // ---- Textos ----
+
+  const inteiro = (valor: number) => numero.format(valor);
+  const plural = (n: number, um: string, varios: string) => `${inteiro(n)} ${n === 1 ? um : varios}`;
+
+  // Valores já usados num campo, em ordem, para filtros e para completar enquanto digita.
+  const usados = (campo: "base" | "responsavel" | "supervisor" | "coordenador" | "gerencia") =>
+    [...new Set(equipes.map((equipe) => equipe[campo]).filter((valor): valor is string => Boolean(valor)))].sort((a, b) =>
+      a.localeCompare(b, "pt-BR"),
+    );
+  const bases = $derived(usados("base"));
+  const pessoas = $derived({
+    responsavel: usados("responsavel"),
+    supervisor: usados("supervisor"),
+    coordenador: usados("coordenador"),
+    gerencia: usados("gerencia"),
+  });
+
+  // ---- Filtros ----
+
+  const sugestoes = $derived(sugerirTipos(equipes));
+  const semTipo = $derived(equipes.filter((equipe) => !equipe.tipoId).length);
+  const palavras = $derived(normalizarTexto(busca).split(/\s+/).filter(Boolean));
+
+  interface Filtros {
+    mostrar: Mostrar;
+    processo: string;
+    base: string;
+    tipo: string;
+    grupo: string;
+  }
+
+  const filtros = $derived<Filtros>({ mostrar, processo: filtroProcesso, base: filtroBase, tipo: filtroTipo, grupo: filtroGrupo });
+
+  function passa(equipe: Equipe, f: Filtros): boolean {
+    if (f.mostrar === "sem-tipo" && equipe.tipoId) return false;
+    if (f.mostrar === "inativas" && equipe.status !== "inativo") return false;
+    if (f.processo && equipe.processo !== f.processo) return false;
+    if (f.base && equipe.base !== f.base) return false;
+    if (f.tipo && equipe.tipoId !== f.tipo) return false;
+    if (f.grupo && equipe.grupo !== f.grupo) return false;
+    if (palavras.length === 0) return true;
+    const texto = normalizarTexto(
+      [equipe.prefixo, equipe.nome, equipe.responsavel, equipe.supervisor, equipe.coordenador, equipe.gerencia, equipe.base].join(" "),
+    );
+    return palavras.every((palavra) => texto.includes(palavra));
+  }
+
+  // Quantas equipes cada opção traria, mantendo os outros filtros.
+  const contarCom = (mudanca: Partial<Filtros>) =>
+    equipes.reduce((n, equipe) => n + Number(passa(equipe, { ...filtros, ...mudanca })), 0);
+
+  const visiveis = $derived(equipes.filter((equipe) => passa(equipe, filtros)));
+
+  const filtrosLigados = $derived([filtroProcesso, filtroBase, filtroTipo, filtroGrupo].filter(Boolean).length);
+  const temFiltro = $derived(filtrosLigados > 0 || palavras.length > 0);
+
+  function limparFiltros() {
+    busca = "";
+    filtroProcesso = "";
+    filtroBase = "";
+    filtroTipo = "";
+    filtroGrupo = "";
+  }
+
+  // Na lista das sem tipo, cada linha oferece a sugestão dela. Revisando todas juntas, quem aplica é a barra do pé.
+  const comBotaoDeSugestao = $derived(podeEditar() && mostrar === "sem-tipo" && organizar !== "sugestao" && sugestoes.size > 0);
+
+  function escolherMostrar(nova: Mostrar) {
+    mostrar = nova;
+    // Sem tipo e um tipo escolhido não combinam. A sugestão só existe para quem está sem tipo.
+    if (nova === "sem-tipo") filtroTipo = "";
+    else if (organizar === "sugestao") organizar = "prefixo";
+  }
+
+  const blocos = $derived.by(() => {
+    if (organizar === "prefixo") return visiveis.length > 0 ? [{ titulo: "", equipes: visiveis }] : [];
+    const tituloDe: Record<Exclude<Organizar, "prefixo">, (equipe: Equipe) => string> = {
+      responsavel: (equipe) => equipe.responsavel ?? "Sem responsável",
+      base: (equipe) => (equipe.base ? `Base ${equipe.base}` : "Sem base"),
+      tipo: (equipe) => (equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"),
+      sugestao: (equipe) => {
+        const sugestao = sugestoes.get(equipe.prefixo);
+        return sugestao ? `Parece ${nomeTipo(sugestao.tipoId)}` : "Sem sugestão";
+      },
+    };
+    const mapa = new Map<string, Equipe[]>();
+    for (const equipe of visiveis) {
+      const titulo = tituloDe[organizar](equipe);
+      mapa.set(titulo, [...(mapa.get(titulo) ?? []), equipe]);
+    }
+    const porUltimo = (titulo: string) => Number(titulo.startsWith("Sem "));
+    return [...mapa]
+      .map(([titulo, lista]) => ({ titulo, equipes: lista }))
+      .sort((a, b) => porUltimo(a.titulo) - porUltimo(b.titulo) || a.titulo.localeCompare(b.titulo, "pt-BR"));
+  });
+
+  // ---- Seleção ----
+
+  let marcadas = $state<string[]>([]);
+  // Só vale o que está na tela: uma equipe escondida pelo filtro nunca é alterada sem ser vista.
+  const naTela = $derived.by(() => {
+    const conjunto = new Set(marcadas);
+    return visiveis.filter((equipe) => conjunto.has(equipe.prefixo));
+  });
+  const marcada = $derived(new Set(naTela.map((equipe) => equipe.prefixo)));
+
+  function alternar(prefixo: string) {
+    marcadas = marcadas.includes(prefixo) ? marcadas.filter((p) => p !== prefixo) : [...marcadas, prefixo];
+  }
+
+  function alternarVarias(lista: Equipe[]) {
+    const prefixos = lista.map((equipe) => equipe.prefixo);
+    const todas = prefixos.every((prefixo) => marcada.has(prefixo));
+    marcadas = todas ? marcadas.filter((p) => !prefixos.includes(p)) : [...new Set([...marcadas, ...prefixos])];
+  }
+
+  function revisarSugestoes() {
+    limparFiltros();
+    mostrar = "sem-tipo";
+    organizar = "sugestao";
+    marcadas = [...sugestoes.keys()];
+    campoLote = "tipoId";
+    valorEscolhido = USAR_SUGESTAO;
+  }
+
+  // ---- Alterações ----
+
+  const USAR_SUGESTAO = "*sugestao";
+  const ROTULO_CAMPO: Record<CampoEmLote, string> = {
+    tipoId: "Tipo de equipe",
+    processo: "Processo",
+    base: "Base",
+    grupo: "Grupo",
+    status: "Situação",
+    supervisor: "Supervisor",
+    coordenador: "Coordenador",
+    gerencia: "Gerência",
+  };
+  const CAMPOS_DE_TEXTO: CampoEmLote[] = ["base", "supervisor", "coordenador", "gerencia"];
+
+  let campoLote = $state<CampoEmLote>("tipoId");
+  // Valor escolhido; nulo = nada escolhido ainda, e vazio = deixar sem.
+  let valorEscolhido = $state<string | null>(null);
+  let ocupado = $state(false);
+
+  const comSugestao = $derived(naTela.filter((equipe) => sugestoes.has(equipe.prefixo)).length);
+  // Se todas as marcadas têm sugestão de tipo, ela já vem escolhida.
+  const valorLote = $derived(
+    valorEscolhido ?? (campoLote === "tipoId" && comSugestao > 0 && comSugestao === naTela.length ? USAR_SUGESTAO : null),
+  );
+  const opcoesLote = $derived.by((): { valor: string; rotulo: string }[] => {
+    if (campoLote === "tipoId") {
+      return [
+        ...(comSugestao > 0 ? [{ valor: USAR_SUGESTAO, rotulo: `Usar a sugestão (${inteiro(comSugestao)})` }] : []),
+        ...tipos.map((tipo) => ({ valor: tipo.id, rotulo: tipo.nome })),
+      ];
+    }
+    if (campoLote === "processo") return PROCESSOS.map((valor) => ({ valor, rotulo: valor }));
+    if (campoLote === "grupo") return [...GRUPOS_EQUIPE.map((valor) => ({ valor, rotulo: valor })), { valor: "", rotulo: "Sem grupo" }];
+    if (campoLote === "status") return [{ valor: "ativo", rotulo: "Ativa" }, { valor: "inativo", rotulo: "Inativa" }];
+    return [];
+  });
+  const loteCompleto = $derived(
+    CAMPOS_DE_TEXTO.includes(campoLote)
+      ? Boolean(valorLote?.trim())
+      : valorLote !== null && opcoesLote.some((opcao) => opcao.valor === valorLote),
+  );
+  const alcanceLote = $derived(campoLote === "tipoId" && valorLote === USAR_SUGESTAO ? comSugestao : naTela.length);
+
+  // A última alteração pode ser desfeita por 15 segundos.
+  let ultimaAcao = $state.raw<{ texto: string; desfazer: () => Promise<void> } | null>(null);
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+
+  function avisarComDesfazer(texto: string, desfazer: () => Promise<void>) {
+    clearTimeout(relogio);
+    ultimaAcao = { texto, desfazer };
+    relogio = setTimeout(() => (ultimaAcao = null), 15_000);
+  }
+
+  function trocarNaLista(novas: Equipe[]) {
+    const mapa = new Map(novas.map((equipe) => [equipe.prefixo, equipe]));
+    definirEquipes([...equipes.filter((equipe) => !mapa.has(equipe.prefixo)), ...novas]);
+  }
+
+  // Uma chamada por valor: as equipes que recebem o mesmo valor vão juntas.
+  async function gravarEmLote(campo: CampoEmLote, pares: { prefixo: string; valor: string | null }[]): Promise<number> {
+    const porValor = new Map<string | null, string[]>();
+    for (const { prefixo, valor } of pares) porValor.set(valor, [...(porValor.get(valor) ?? []), prefixo]);
+    let total = 0;
+    for (const [valor, prefixos] of porValor) {
+      const alteradas = await api.alterarEquipes(prefixos, campo, valor);
+      trocarNaLista(alteradas);
+      total += alteradas.length;
+    }
+    return total;
+  }
+
+  async function executar(acao: () => Promise<void>) {
+    if (ocupado) return;
+    ocupado = true;
+    try {
+      await acao();
+    } catch (falha) {
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível salvar.");
+      // Parte pode ter sido gravada antes da falha: a lista volta a mostrar o que está no banco.
+      await carregar();
     } finally {
-      salvando = false;
+      ocupado = false;
     }
   }
 
-  async function remover(prefixo: string) {
-    if (!confirm(`Remover a equipe ${prefixo} do cadastro?`)) return;
-    try {
-      await api.removerEquipe(prefixo);
-      mostrarAviso("ok", `Equipe ${prefixo} removida.`);
-      await carregar();
-    } catch (falha) {
-      mostrarErro(falha);
+  const aplicarLote = () =>
+    executar(async () => {
+      const campo = campoLote;
+      const valor = valorLote?.trim() || null;
+      const pares = naTela.flatMap((equipe) => {
+        if (valor !== USAR_SUGESTAO) return [{ prefixo: equipe.prefixo, valor }];
+        const sugestao = sugestoes.get(equipe.prefixo);
+        return sugestao ? [{ prefixo: equipe.prefixo, valor: sugestao.tipoId }] : [];
+      });
+      const antes = naTela.map((equipe) => ({ prefixo: equipe.prefixo, valor: equipe[campo] }));
+      const mexidas = new Set(pares.map((par) => par.prefixo));
+      const total = await gravarEmLote(campo, pares);
+      marcadas = [];
+      valorEscolhido = null;
+      avisarComDesfazer(`${ROTULO_CAMPO[campo]} alterado em ${plural(total, "equipe", "equipes")}`, async () => {
+        await gravarEmLote(campo, antes.filter((par) => mexidas.has(par.prefixo)));
+      });
+    });
+
+  const usarSugestao = (equipe: Equipe, tipoId: string) =>
+    executar(async () => {
+      await gravarEmLote("tipoId", [{ prefixo: equipe.prefixo, valor: tipoId }]);
+      avisarComDesfazer(`${equipe.prefixo} agora é ${nomeTipo(tipoId)}`, async () => {
+        await gravarEmLote("tipoId", [{ prefixo: equipe.prefixo, valor: null }]);
+      });
+    });
+
+  const desfazer = () =>
+    executar(async () => {
+      const acao = ultimaAcao;
+      if (!acao) return;
+      await acao.desfazer();
+      clearTimeout(relogio);
+      ultimaAcao = null;
+      mostrarAviso("ok", "Alteração desfeita.");
+    });
+
+  // ---- Ficha ----
+
+  let ficha = $state.raw<{ equipe: Equipe | null } | null>(null);
+
+  const dadosDe = ({ prefixo: _prefixo, ...dados }: Equipe): DadosEquipe => dados;
+
+  async function salvarFicha(prefixo: string, dados: DadosEquipe) {
+    const antes = ficha?.equipe ?? null;
+    if (antes) {
+      trocarNaLista([await api.atualizarEquipe(antes.prefixo, dados)]);
+      avisarComDesfazer(`${antes.prefixo} salva`, async () => trocarNaLista([await api.atualizarEquipe(antes.prefixo, dadosDe(antes))]));
+    } else {
+      trocarNaLista([await api.criarEquipe({ prefixo, ...dados })]);
+      mostrarAviso("ok", `Equipe ${prefixo} cadastrada.`);
     }
+    ficha = null;
   }
+
+  async function removerFicha() {
+    const equipe = ficha?.equipe;
+    if (!equipe || !confirm(`Remover a equipe ${equipe.prefixo} do cadastro?`)) return;
+    await api.removerEquipe(equipe.prefixo);
+    definirEquipes(equipes.filter((outra) => outra.prefixo !== equipe.prefixo));
+    avisarComDesfazer(`${equipe.prefixo} removida do cadastro`, async () =>
+      trocarNaLista([await api.criarEquipe({ prefixo: equipe.prefixo, ...dadosDe(equipe) })]),
+    );
+    ficha = null;
+  }
+
+  // ---- Planilha ----
 
   let exportando = $state(false);
   let importando = $state(false);
@@ -222,22 +389,17 @@
   async function exportar() {
     exportando = true;
     try {
-      const arquivo = await api.exportarEquipes();
-      const url = URL.createObjectURL(arquivo);
+      const url = URL.createObjectURL(await api.exportarEquipes());
       const link = document.createElement("a");
       link.href = url;
       link.download = `equipes-paes-${new Date().toISOString().slice(0, 10)}.xlsx`;
       link.click();
       URL.revokeObjectURL(url);
     } catch (falha) {
-      mostrarErro(falha);
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível exportar.");
     } finally {
       exportando = false;
     }
-  }
-
-  function abrirSeletorArquivo() {
-    entradaArquivo?.click();
   }
 
   // Lê a planilha selecionada: cria e atualiza equipes, mas nunca remove nenhuma.
@@ -246,364 +408,744 @@
     const arquivo = campo.files?.[0];
     campo.value = ""; // permite escolher o mesmo arquivo de novo, se precisar reimportar
     if (!arquivo) return;
-    if (
-      !confirm(
-        `Importar equipes de "${arquivo.name}"? Isso cria e atualiza equipes a partir da planilha. Nenhuma equipe é removida.`,
-      )
-    ) {
-      return;
-    }
+    const pergunta =
+      `Importar equipes de "${arquivo.name}"?\n\nA planilha precisa ter as mesmas colunas da exportada. ` +
+      "Prefixo já cadastrado é atualizado, prefixo novo é criado e nenhuma equipe é removida.";
+    if (!confirm(pergunta)) return;
 
     importando = true;
     try {
       const resultado = await api.importarEquipes(arquivo);
-      const partes = [`${resultado.criadas} criada(s)`, `${resultado.atualizadas} atualizada(s)`];
-      if (resultado.ignoradas > 0) partes.push(`${resultado.ignoradas} linha(s) ignorada(s)`);
+      const partes = [plural(resultado.criadas, "criada", "criadas"), plural(resultado.atualizadas, "atualizada", "atualizadas")];
+      if (resultado.ignoradas > 0) partes.push(plural(resultado.ignoradas, "linha ignorada", "linhas ignoradas"));
       mostrarAviso(resultado.ignoradas > 0 ? "info" : "ok", `Importação concluída: ${partes.join(", ")}.`);
       // Os erros de linha viram um só aviso, para não empilhar vários na tela.
       if (resultado.erros.length > 0) {
-        const primeiros = resultado.erros.slice(0, 3).join(" ");
         const restantes = resultado.erros.length - 3;
-        mostrarAviso("erro", restantes > 0 ? `${primeiros} E mais ${restantes} erro(s).` : primeiros);
+        mostrarAviso("erro", `${resultado.erros.slice(0, 3).join(" ")}${restantes > 0 ? ` E mais ${plural(restantes, "erro", "erros")}.` : ""}`);
       }
       await carregar();
     } catch (falha) {
-      mostrarErro(falha);
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível importar.");
     } finally {
       importando = false;
     }
   }
+
+  const situacoes: { valor: Mostrar; rotulo: string }[] = [
+    { valor: "todas", rotulo: "Todas" },
+    { valor: "sem-tipo", rotulo: "Sem tipo" },
+    { valor: "inativas", rotulo: "Inativas" },
+  ];
 </script>
 
-<section class="painel">
-  <div class="cabecalho-painel">
+{#snippet caixa(lista: Equipe[], rotulo: string)}
+  {@const n = lista.filter((equipe) => marcada.has(equipe.prefixo)).length}
+  <label class="caixa">
+    <input
+      type="checkbox"
+      checked={n > 0 && n === lista.length}
+      indeterminate={n > 0 && n < lista.length}
+      onchange={() => alternarVarias(lista)}
+      aria-label={rotulo}
+    />
+  </label>
+{/snippet}
+
+<section class="equipes">
+  <header class="topo-pagina">
     <div>
-      <h2>Equipes cadastradas</h2>
-      <p>
-        Todas as equipes do cadastro aparecem no dashboard, inclusive as que ainda não foram inspecionadas.
-      </p>
-    </div>
-    <div class="cabecalho-acoes">
-      <span class="chip chip-epi">{equipes.length} equipe(s)</span>
-      <button class="botao-secundario" type="button" aria-expanded={mostrarDetalhes} onclick={() => (mostrarDetalhes = !mostrarDetalhes)}>
-        {mostrarDetalhes ? "Ocultar coordenador e gerência" : "Mostrar coordenador e gerência"}
-      </button>
-      <button class="botao-secundario" type="button" onclick={exportar} disabled={exportando}>
-        {exportando ? "Exportando..." : "Exportar planilha"}
-      </button>
-      {#if podeEditar()}
-        <input
-          bind:this={entradaArquivo}
-          type="file"
-          accept=".xlsx"
-          class="entrada-arquivo-oculta"
-          onchange={importarArquivo}
-        />
-        <button class="botao-secundario" type="button" onclick={abrirSeletorArquivo} disabled={importando}>
-          {importando ? "Importando..." : "Importar planilha"}
-        </button>
-        <button class="botao" type="button" onclick={abrirNovo}>Nova equipe</button>
+      <h2>Equipes</h2>
+      {#if carregou}
+        <p>
+          <strong>{plural(equipes.length, "equipe", "equipes")}</strong> em {plural(bases.length, "base", "bases")}{#if semTipo > 0}, <strong>{inteiro(semTipo)}</strong> sem tipo definido{/if}
+        </p>
       {/if}
     </div>
-  </div>
-  {#if podeEditar()}
-    <p class="nota-importacao">
-      A planilha importada precisa ter as mesmas colunas da exportada. Linhas com prefixo já cadastrado
-      atualizam a equipe; prefixos novos criam equipes. Nenhuma equipe é removida pela importação.
-    </p>
-  {/if}
-
-  {#if formAberto && podeEditar()}
-    <form
-      class="formulario-equipe"
-      bind:this={formulario}
-      onsubmit={(evento) => {
-        evento.preventDefault();
-        salvar();
-      }}
-    >
-      <h3>{modoEdicao ? `Editar equipe ${rascunho.prefixo}` : "Nova equipe"}</h3>
-
-      <div class="campos-equipe">
-        <label class="rotulo">
-          Prefixo
-          <input
-            bind:value={rascunho.prefixo}
-            maxlength="20"
-            placeholder="Ex.: MA-BCB-C001M"
-            disabled={modoEdicao}
-            required
-          />
-        </label>
-        <label class="rotulo">
-          Nome
-          <input bind:value={rascunho.nome} maxlength="120" />
-        </label>
-        <label class="rotulo">
-          Responsável
-          <input bind:value={rascunho.responsavel} maxlength="120" />
-        </label>
-        <label class="rotulo">
-          Supervisor
-          <input bind:value={rascunho.supervisor} maxlength="120" />
-        </label>
-        <label class="rotulo">
-          Coordenador
-          <input bind:value={rascunho.coordenador} maxlength="120" />
-        </label>
-        <label class="rotulo">
-          Gerência
-          <input bind:value={rascunho.gerencia} maxlength="120" />
-        </label>
-        <label class="rotulo">
-          Base
-          <input bind:value={rascunho.base} maxlength="40" list="lista-bases" />
-          <datalist id="lista-bases">
-            {#each bases as base (base)}
-              <option value={base}></option>
-            {/each}
-          </datalist>
-        </label>
-        <label class="rotulo">
-          Processo
-          <select bind:value={rascunho.processo}>
-            <option value="">Sem processo</option>
-            {#each PROCESSOS as processo (processo)}
-              <option value={processo}>{processo}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="rotulo">
-          Grupo
-          <select bind:value={rascunho.grupo}>
-            <option value="">Sem grupo</option>
-            {#each GRUPOS_EQUIPE as grupo (grupo)}
-              <option value={grupo}>{grupo}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="rotulo">
-          Tipo de equipe
-          <select bind:value={rascunho.tipoId}>
-            <option value="">Sem tipo</option>
-            {#each materiais.tipos as tipo (tipo.id)}
-              <option value={tipo.id}>{tipo.nome}</option>
-            {/each}
-          </select>
-        </label>
-        <label class="rotulo">
-          Status
-          <select bind:value={rascunho.status}>
-            <option value="ativo">Ativa</option>
-            <option value="inativo">Inativa</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="acoes-formulario">
-        <button class="botao-secundario" type="button" onclick={fecharFormulario}>Cancelar</button>
-        <button class="botao" type="submit" disabled={salvando || rascunho.prefixo.trim().length === 0}>
-          {salvando ? "Salvando..." : "Salvar"}
+    <div class="acoes-pagina">
+      <div class="alternador" role="group" aria-label="Cadastro">
+        <button type="button" aria-pressed={pagina === "equipes"} onclick={() => (pagina = "equipes")}>Equipes</button>
+        <button type="button" aria-pressed={pagina === "colaboradores"} onclick={() => (pagina = "colaboradores")}>
+          Colaboradores{#if pedidos > 0} <span class="pedidos" aria-label={plural(pedidos, "pedido", "pedidos")}>{inteiro(pedidos)}</span>{/if}
         </button>
       </div>
-    </form>
+      {#if pagina === "equipes"}
+        <button class="botao-secundario" type="button" onclick={exportar} disabled={exportando}>{exportando ? "Exportando..." : "Exportar planilha"}</button>
+        {#if podeEditar()}
+          <input bind:this={entradaArquivo} type="file" accept=".xlsx" hidden onchange={importarArquivo} />
+          <button class="botao-secundario" type="button" onclick={() => entradaArquivo?.click()} disabled={importando}>
+            {importando ? "Importando..." : "Importar planilha"}
+          </button>
+          <button class="botao" type="button" onclick={() => (ficha = { equipe: null })}>Nova equipe</button>
+        {/if}
+      {/if}
+    </div>
+  </header>
+
+  {#if pagina === "colaboradores"}
+    <Colaboradores {colaboradores} carregar={carregarColaboradores} />
+  {:else}
+    {#if erro}
+      <div class="mensagem mensagem-erro falha" role="alert">
+        <span>{erro}</span>
+        <button type="button" class="botao-secundario" onclick={carregar}>Tentar de novo</button>
+      </div>
+    {/if}
+
+    {#if carregando && !carregou}
+      <Carregando mensagem="Carregando as equipes..." linhas={4} />
+    {:else if carregou}
+      {#if podeEditar() && sugestoes.size > 0 && organizar !== "sugestao"}
+        <div class="sugestoes">
+          <p>
+            <strong>Dá para definir o tipo de {plural(sugestoes.size, "equipe", "equipes")} pelo prefixo.</strong>
+            Sem o tipo, quem faz a blitz precisa escolhê-lo no app de campo.
+          </p>
+          <button type="button" class="botao" onclick={revisarSugestoes}>Revisar sugestões</button>
+        </div>
+      {/if}
+
+      <div class="filtros" role="search" aria-label="Filtros das equipes">
+        <div class="alternador" role="group" aria-label="Mostrar">
+          {#each situacoes as s (s.valor)}
+            <button type="button" aria-pressed={mostrar === s.valor} onclick={() => escolherMostrar(s.valor)}>
+              {s.rotulo} <span class="conta">{inteiro(contarCom({ mostrar: s.valor, ...(s.valor === "sem-tipo" ? { tipo: "" } : {}) }))}</span>
+            </button>
+          {/each}
+        </div>
+        <input type="search" class="busca" bind:value={busca} placeholder="Buscar prefixo, pessoa ou base" aria-label="Buscar equipe" />
+        <button
+          type="button"
+          class="botao-secundario alternar-filtros"
+          aria-expanded={filtrosAbertos}
+          aria-controls="mais-filtros-equipes"
+          onclick={() => (filtrosAbertos = !filtrosAbertos)}
+        >
+          Filtros{filtrosLigados > 0 ? ` (${filtrosLigados})` : ""}
+        </button>
+        <div class="mais-filtros" class:recolhidos={!filtrosAbertos} id="mais-filtros-equipes">
+          <select bind:value={filtroProcesso} aria-label="Processo">
+            <option value="">Todos os processos</option>
+            {#each PROCESSOS as p (p)}<option value={p}>{p} ({inteiro(contarCom({ processo: p }))})</option>{/each}
+          </select>
+          <select bind:value={filtroBase} aria-label="Base">
+            <option value="">Todas as bases</option>
+            {#each bases as b (b)}<option value={b}>{b} ({inteiro(contarCom({ base: b }))})</option>{/each}
+          </select>
+          {#if mostrar !== "sem-tipo"}
+            <select bind:value={filtroTipo} aria-label="Tipo de equipe">
+              <option value="">Todos os tipos</option>
+              {#each tipos as t (t.id)}<option value={t.id}>{t.nome} ({inteiro(contarCom({ tipo: t.id }))})</option>{/each}
+            </select>
+          {/if}
+          <select bind:value={filtroGrupo} aria-label="Grupo">
+            <option value="">Todos os grupos</option>
+            {#each GRUPOS_EQUIPE as g (g)}<option value={g}>{g} ({inteiro(contarCom({ grupo: g }))})</option>{/each}
+          </select>
+        </div>
+        {#if temFiltro}
+          <button type="button" class="botao-texto" onclick={limparFiltros}>Limpar filtros</button>
+        {/if}
+      </div>
+
+      <section class="lista cartao" aria-label="Equipes">
+        <div class="lista-topo">
+          {#if podeEditar() && visiveis.length > 0}{@render caixa(visiveis, "Selecionar todas as equipes da lista")}{/if}
+          <strong>{plural(visiveis.length, "equipe", "equipes")}</strong>
+          <label class="organizar">
+            <span>Organizar por</span>
+            <select bind:value={organizar}>
+              <option value="prefixo">Prefixo</option>
+              <option value="responsavel">Responsável</option>
+              <option value="base">Base</option>
+              <option value="tipo">Tipo de equipe</option>
+              {#if mostrar === "sem-tipo"}<option value="sugestao">Tipo sugerido</option>{/if}
+            </select>
+          </label>
+        </div>
+
+        {#if visiveis.length === 0}
+          <p class="vazio">
+            {equipes.length === 0
+              ? "Nenhuma equipe cadastrada ainda."
+              : temFiltro
+                ? "Nenhuma equipe com esses filtros."
+                : mostrar === "sem-tipo"
+                  ? "Todas as equipes têm tipo definido."
+                  : "Nenhuma equipe inativa."}
+          </p>
+        {/if}
+
+        {#each blocos as bloco (bloco.titulo)}
+          <section aria-label={bloco.titulo || "Equipes"}>
+            {#if bloco.titulo}
+              <div class="bloco-topo">
+                {#if podeEditar()}{@render caixa(bloco.equipes, `Selecionar todas: ${bloco.titulo}`)}{/if}
+                <h3>{bloco.titulo} <span class="conta">{inteiro(bloco.equipes.length)}</span></h3>
+              </div>
+            {/if}
+            <ul>
+              {#each bloco.equipes as equipe (equipe.prefixo)}
+                {@const sugestao = sugestoes.get(equipe.prefixo)}
+                <li class="item" class:marcado={marcada.has(equipe.prefixo)}>
+                  {#if podeEditar()}
+                    <label class="caixa">
+                      <input
+                        type="checkbox"
+                        checked={marcada.has(equipe.prefixo)}
+                        onchange={() => alternar(equipe.prefixo)}
+                        aria-label={`Selecionar ${equipe.prefixo}`}
+                      />
+                    </label>
+                  {/if}
+                  <button type="button" class="linha" onclick={() => (ficha = { equipe })}>
+                    <span class="quem">
+                      <strong class="prefixo">{equipe.prefixo}</strong>
+                      {#if equipe.grupo}<span class="chip chip-grupo">{equipe.grupo}</span>{/if}
+                      {#if equipe.status === "inativo"}<span class="chip">Inativa</span>{/if}
+                    </span>
+                    <span class="tipo" class:falta={!equipe.tipoId}>{equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"}</span>
+                    <span class="onde">{equipe.processo ?? "Sem processo"}{equipe.base ? `, base ${equipe.base}` : ""}</span>
+                    <span class="responde">
+                      {equipe.responsavel ?? "Sem responsável"}
+                      {#if equipe.supervisor && equipe.supervisor !== equipe.responsavel}<span class="suave">supervisão de {equipe.supervisor}</span>{/if}
+                    </span>
+                    <svg class="seta" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" /></svg>
+                  </button>
+                  {#if comBotaoDeSugestao}
+                    <span class="usar">
+                      {#if sugestao}
+                        <button type="button" class="botao-secundario" disabled={ocupado} onclick={() => usarSugestao(equipe, sugestao.tipoId)}>
+                          Usar {nomeTipo(sugestao.tipoId)}
+                        </button>
+                      {/if}
+                    </span>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
+        {/each}
+
+        {#if naTela.length > 0}
+          <form
+            class="barra"
+            aria-label="Alterar as equipes selecionadas"
+            onsubmit={(evento) => {
+              evento.preventDefault();
+              if (loteCompleto) void aplicarLote();
+            }}
+          >
+            <strong>{plural(naTela.length, "selecionada", "selecionadas")}</strong>
+            <select bind:value={campoLote} onchange={() => (valorEscolhido = null)} aria-label="O que alterar">
+              {#each Object.entries(ROTULO_CAMPO) as [campo, rotulo] (campo)}<option value={campo}>{rotulo}</option>{/each}
+            </select>
+            {#if CAMPOS_DE_TEXTO.includes(campoLote)}
+              <input bind:value={valorEscolhido} list="valores-lote" maxlength={campoLote === "base" ? 40 : 120} placeholder="Novo valor" aria-label={`Novo valor: ${ROTULO_CAMPO[campoLote]}`} autocomplete="off" />
+              <datalist id="valores-lote">
+                {#each campoLote === "base" ? bases : pessoas[campoLote as "supervisor" | "coordenador" | "gerencia"] as valor (valor)}<option value={valor}></option>{/each}
+              </datalist>
+            {:else}
+              <select bind:value={() => valorLote, (valor) => (valorEscolhido = valor)} aria-label={`Novo valor: ${ROTULO_CAMPO[campoLote]}`}>
+                <option value={null} disabled>Escolha</option>
+                {#each opcoesLote as opcao (opcao.valor)}<option value={opcao.valor}>{opcao.rotulo}</option>{/each}
+              </select>
+            {/if}
+            <span class="barra-acoes">
+              <button type="button" class="botao-texto" onclick={() => ((marcadas = []), (valorEscolhido = null))}>Cancelar</button>
+              <button type="submit" class="botao" disabled={!loteCompleto || ocupado}>
+                {ocupado ? "Salvando..." : loteCompleto ? `Aplicar em ${inteiro(alcanceLote)}` : "Aplicar"}
+              </button>
+            </span>
+          </form>
+        {:else if ultimaAcao}
+          <div class="barra" role="status">
+            <strong>{ultimaAcao.texto}</strong>
+            <span class="barra-acoes">
+              <button type="button" class="botao-secundario" disabled={ocupado} onclick={desfazer}>Desfazer</button>
+            </span>
+          </div>
+        {/if}
+      </section>
+    {/if}
   {/if}
-
-  <div class="filtros-equipe distancia">
-    <label class="rotulo">
-      Buscar
-      <input type="search" bind:value={busca} placeholder="Prefixo ou responsável" />
-    </label>
-    <label class="rotulo">
-      Processo
-      <select bind:value={filtroProcesso}>
-        <option value="">Todos</option>
-        {#each PROCESSOS as processo (processo)}
-          <option value={processo}>{processo}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="rotulo">
-      Grupo
-      <select bind:value={filtroGrupo}>
-        <option value="">Todos</option>
-        {#each GRUPOS_EQUIPE as grupo (grupo)}
-          <option value={grupo}>{grupo}</option>
-        {/each}
-        <option value="sem">Sem grupo</option>
-      </select>
-    </label>
-    <label class="rotulo">
-      Base
-      <select bind:value={filtroBase}>
-        <option value="">Todas</option>
-        {#each bases as base (base)}
-          <option value={base}>{base}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="rotulo">
-      Tipo
-      <select bind:value={filtroTipo}>
-        <option value="">Todos</option>
-        <option value="sem">Sem tipo</option>
-        {#each materiais.tipos as tipo (tipo.id)}
-          <option value={tipo.id}>{tipo.nome}</option>
-        {/each}
-      </select>
-    </label>
-    <label class="rotulo">
-      Status
-      <select bind:value={filtroStatus}>
-        <option value="">Todos</option>
-        <option value="ativo">Ativas</option>
-        <option value="inativo">Inativas</option>
-      </select>
-    </label>
-  </div>
-
-  <div class="tabela-wrap distancia">
-    <table class="tabela tabela-responsiva">
-      <thead>
-        <tr>
-          <th>Prefixo</th>
-          <th>Nome</th>
-          <th>Responsável</th>
-          <th>Supervisor</th>
-          {#if mostrarDetalhes}
-            <th>Coordenador</th>
-            <th>Gerência</th>
-          {/if}
-          <th>Base</th>
-          <th>Processo</th>
-          <th>Tipo de equipe</th>
-          <th>Status</th>
-          {#if podeEditar()}
-            <th class="numerico">Ações</th>
-          {/if}
-        </tr>
-      </thead>
-      <tbody use:cascata={`${busca}|${filtroProcesso}|${filtroGrupo}|${filtroBase}|${filtroTipo}|${filtroStatus}|${equipes.length}`}>
-        {#each filtradas as equipe (equipe.prefixo)}
-          <tr>
-            <td class="titulo-cartao nao-quebrar">
-              <strong class="codigo">{equipe.prefixo}</strong>
-              {#if equipe.grupo}
-                <span class="chip chip-grupo selo-grupo" title="Equipe do grupo {equipe.grupo}">{equipe.grupo}</span>
-              {/if}
-            </td>
-            <td data-rotulo="Nome">{equipe.nome ?? "—"}</td>
-            <td data-rotulo="Responsável">{equipe.responsavel ?? "—"}</td>
-            <td data-rotulo="Supervisor">{equipe.supervisor ?? "—"}</td>
-            {#if mostrarDetalhes}
-              <td data-rotulo="Coordenador">{equipe.coordenador ?? "—"}</td>
-              <td data-rotulo="Gerência">{equipe.gerencia ?? "—"}</td>
-            {/if}
-            <td data-rotulo="Base" class="nao-quebrar">{equipe.base ?? "—"}</td>
-            <td data-rotulo="Processo" class="nao-quebrar">{equipe.processo ?? "—"}</td>
-            <td data-rotulo="Tipo" class="nao-quebrar" class:texto-suave={!equipe.tipoId}>{nomeTipo(equipe.tipoId)}</td>
-            <td data-rotulo="Status" class="nao-quebrar" class:texto-suave={equipe.status === "inativo"}>
-              {equipe.status === "ativo" ? "Ativa" : "Inativa"}
-            </td>
-            {#if podeEditar()}
-              <td class="numerico sem-rotulo acoes">
-                <div class="acoes-linha">
-                  <button type="button" class="botao-secundario" onclick={() => abrirEdicao(equipe)}>Editar</button>
-                  <button type="button" class="botao-perigo" onclick={() => remover(equipe.prefixo)}>Remover</button>
-                </div>
-              </td>
-            {/if}
-          </tr>
-        {:else}
-          <tr>
-            <td colspan={(mostrarDetalhes ? 11 : 9) - (podeEditar() ? 0 : 1)} class="texto-suave sem-rotulo">
-              {#if carregando}
-                <span class="esqueleto" style="width: 40%"></span>
-              {:else}
-                {equipes.length === 0 ? "Nenhuma equipe cadastrada ainda." : "Nenhuma equipe encontrada."}
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
 </section>
 
-<Colaboradores {ativo} />
+{#if ficha}
+  {#key ficha}
+    <FichaEquipe
+      equipe={ficha.equipe}
+      {tipos}
+      {bases}
+      {pessoas}
+      sugestao={ficha.equipe ? (sugestoes.get(ficha.equipe.prefixo) ?? null) : null}
+      editavel={podeEditar()}
+      salvar={salvarFicha}
+      remover={removerFicha}
+      fechar={() => (ficha = null)}
+    />
+  {/key}
+{/if}
 
 <style>
-  .cabecalho-acoes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: center;
-  }
-
-  .entrada-arquivo-oculta {
-    display: none;
-  }
-
-  .nota-importacao {
-    margin-top: 10px;
-    color: var(--tinta-suave);
-    font-size: 0.85rem;
-  }
-
-  .formulario-equipe {
+  .equipes {
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    padding: 16px;
+    gap: 18px;
+  }
+
+  .equipes :where(ul, p) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .cartao {
+    min-width: 0;
     background: var(--superficie-elevada);
     border: 1px solid var(--borda);
-    border-radius: var(--raio-etiqueta);
+    border-radius: var(--raio);
   }
 
-  .formulario-equipe h3 {
-    margin: 0;
+  .conta {
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
   }
 
-  .campos-equipe,
-  .filtros-equipe {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-    gap: 14px;
+  .suave {
+    color: var(--tinta-suave);
   }
 
-  /* Selo do grupo ao lado do prefixo */
-  .selo-grupo {
-    margin-left: 8px;
-    vertical-align: middle;
-  }
-
-  .acoes-formulario {
+  .falha {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+
+  /* ---------- Topo ---------- */
+  .topo-pagina {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px 20px;
+  }
+
+  .topo-pagina h2 {
+    font-size: 2.1rem;
+    line-height: 1;
+  }
+
+  .topo-pagina p {
+    margin-top: 8px;
+    color: var(--tinta-suave);
+  }
+
+  .topo-pagina p strong {
+    color: var(--tinta);
+    font-weight: 600;
+  }
+
+  .acoes-pagina {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 10px;
   }
 
-  .acoes-linha {
+  .acoes-pagina > button {
+    min-height: 44px;
+  }
+
+  .pedidos {
+    display: inline-block;
+    min-width: 20px;
+    margin-left: 4px;
+    padding: 0 6px;
+    background: var(--atencao);
+    border-radius: 10px;
+    color: var(--atencao-tinta);
+    font-size: 0.82rem;
+    line-height: 20px;
+    text-align: center;
+  }
+
+  .sugestoes {
     display: flex;
-    flex-wrap: nowrap;
-    justify-content: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 24px;
+    padding: 14px 14px 14px 20px;
+    background: var(--atencao-suave);
+    border-radius: var(--raio);
+  }
+
+  .sugestoes p {
+    flex: 1 1 320px;
+  }
+
+  .sugestoes strong {
+    display: block;
+    font-weight: 600;
+  }
+
+  /* ---------- Filtros ---------- */
+  .filtros,
+  .mais-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .filtros select,
+  .busca {
+    height: 44px;
+  }
+
+  .filtros select {
+    max-width: 220px;
+  }
+
+  .busca {
+    flex: 1 1 240px;
+  }
+
+  .alternar-filtros {
+    display: none;
+    min-height: 44px;
+  }
+
+  /* ---------- Lista ---------- */
+  .lista-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 60px;
+    padding: 8px 14px 8px 20px;
+  }
+
+  .organizar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
+    color: var(--tinta-suave);
+  }
+
+  .organizar select {
+    height: 44px;
+    color: var(--tinta);
+  }
+
+  .bloco-topo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 46px;
+    padding: 0 20px;
+    background: var(--superficie);
+    border-top: 1px solid var(--borda);
+  }
+
+  .bloco-topo h3 {
+    font-size: 1.1rem;
+    letter-spacing: 0.02em;
+  }
+
+  .vazio {
+    padding: 22px 20px;
+    border-top: 1px solid var(--borda);
+    color: var(--tinta-suave);
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-left: 20px;
+    border-top: 1px solid var(--borda);
+    transition: background-color 160ms ease;
+  }
+
+  .item:hover {
+    background: color-mix(in srgb, var(--primaria) 7%, transparent);
+  }
+
+  .item.marcado {
+    background: var(--primaria-suave);
+  }
+
+  /* A área de toque passa do desenho da caixa */
+  .caixa {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-left: -12px;
+    cursor: pointer;
+  }
+
+  .caixa input {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--primaria);
+    cursor: inherit;
+  }
+
+  .linha {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(200px, 1fr) minmax(170px, 1fr) minmax(170px, 1fr) minmax(200px, 1.3fr) 18px;
+    align-items: center;
+    gap: 2px 20px;
+    min-width: 0;
+    min-height: 54px;
+    padding: 8px 14px 8px 0;
+    background: none;
+    border: 0;
+    text-align: left;
+  }
+
+  .linha:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .quem {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+  }
+
+  /* A fonte de código só tem o peso médio */
+  .prefixo {
+    font-family: var(--fonte-codigo);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
+  .tipo {
+    font-weight: 500;
+  }
+
+  .falta {
+    color: var(--atencao-texto);
+    font-weight: 600;
+  }
+
+  .onde {
+    color: var(--tinta-suave);
+  }
+
+  .responde {
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .responde .suave {
+    display: block;
+    font-size: 0.88rem;
+  }
+
+  .seta {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: var(--tinta-suave);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* A mesma largura em todas as linhas, com ou sem sugestão: as colunas continuam alinhadas */
+  .usar {
+    flex: none;
+    width: 226px;
+    margin-right: 14px;
+    text-align: right;
+  }
+
+  .usar button {
+    min-height: 40px;
+  }
+
+  /* Alteração em várias ou desfazer: acompanha a rolagem no pé da lista */
+  .barra {
+    position: sticky;
+    bottom: 12px;
+    z-index: 4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin: 12px;
+    padding: 10px 10px 10px 16px;
+    background: var(--superficie);
+    border: 1px solid var(--borda-forte);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra-envio);
+  }
+
+  .barra select,
+  .barra input {
+    height: 44px;
+  }
+
+  .barra-acoes {
+    display: flex;
+    align-items: center;
     gap: 8px;
-    white-space: nowrap;
+    margin-left: auto;
+  }
+
+  .barra button {
+    min-height: 44px;
+  }
+
+  @media (max-width: 1100px) {
+    .linha {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;
+    }
+
+    .seta {
+      grid-row: 1 / 3;
+      grid-column: 3;
+    }
   }
 
   @media (max-width: 640px) {
-    .campos-equipe {
-      grid-template-columns: minmax(0, 1fr);
+    .topo-pagina h2 {
+      font-size: 1.8rem;
     }
 
-    .filtros-equipe {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .acoes-pagina,
+    .alternador {
+      display: flex;
+      flex: 1 1 100%;
     }
 
-    .acoes-linha {
+    .alternador button {
+      flex: 1;
+      min-height: 44px;
+      padding: 0 6px;
+    }
+
+    .acoes-pagina > button {
+      flex: 1 1 40%;
+    }
+
+    .acoes-pagina > .botao {
+      flex-basis: 100%;
+    }
+
+    .sugestoes {
+      padding: 14px 16px;
+    }
+
+    .sugestoes button {
+      width: 100%;
+    }
+
+    .busca {
+      flex-basis: 160px;
+    }
+
+    .alternar-filtros {
+      display: block;
+    }
+
+    .mais-filtros {
+      flex: 1 1 100%;
+    }
+
+    .mais-filtros.recolhidos {
+      display: none;
+    }
+
+    .mais-filtros select {
+      flex: 1 1 100%;
+      max-width: none;
+    }
+
+    .lista-topo,
+    .bloco-topo,
+    .item {
+      padding-left: 16px;
+    }
+
+    .organizar span {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    .item {
       flex-wrap: wrap;
-      gap: 14px;
+      gap: 0 6px;
+    }
+
+    .linha {
+      flex-basis: 70%;
+      grid-template-columns: minmax(0, 1fr) 18px;
+      padding-block: 10px;
+    }
+
+    .linha > :not(.seta) {
+      grid-column: 1;
+    }
+
+    .seta {
+      grid-row: 1 / 5;
+      grid-column: 2;
+    }
+
+    .onde,
+    .responde {
+      font-size: 0.92rem;
+    }
+
+    /* Alinhado ao texto, depois da caixa de seleção */
+    .usar {
+      flex: 1 1 100%;
+      width: auto;
+      margin: 0 0 0 38px;
+      text-align: left;
+    }
+
+    .usar button {
+      min-height: 44px;
+      margin-bottom: 12px;
+    }
+
+    .barra select,
+    .barra input {
+      flex: 1 1 130px;
+      min-width: 0;
+    }
+
+    .barra > strong,
+    .barra-acoes {
+      flex: 1 1 100%;
+    }
+
+    .barra-acoes > .botao,
+    .barra-acoes > .botao-secundario {
+      flex: 1;
+    }
+
+    /* A barra de abas do app fica no rodapé: esta para logo acima */
+    .barra {
+      bottom: calc(70px + env(safe-area-inset-bottom));
     }
   }
 </style>

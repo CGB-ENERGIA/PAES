@@ -158,12 +158,22 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - Lista oficial de processos em `src/lib/compartilhado.ts` (`PROCESSOS`): hoje contém GSTC, GOMAN e GERE.
 - Cadastro de equipes na aba **Equipes**: as equipes sem blitz só aparecem no ranking de "não participaram" depois de cadastradas.
 
+## Equipes e colaboradores
+
+A aba **Equipes** tem duas partes: o cadastro das equipes e o dos **Colaboradores** (os nomes sugeridos no app de campo, com os pedidos que esperam aprovação).
+
+- A lista pode ser organizada por prefixo, responsável, base ou tipo, com busca por prefixo, pessoa ou base e filtros de processo, base, tipo e grupo. Tocar numa equipe abre a **ficha** dela (`FichaEquipe.svelte`).
+- **Sem tipo** aparece em destaque: é o tipo que diz o que a blitz cobra, e sem ele quem está em campo precisa escolher.
+- **Sugestão de tipo** (`src/lib/sugestaoTipo.ts`): vem da letra do prefixo (MA-BCB-**E**001M), comparada com as equipes já classificadas da mesma letra, processo e grupo. Só aparece quando há pelo menos duas e todas têm o mesmo tipo. Nada é gravado sem confirmação.
+- **Várias de uma vez**: marcando equipes, dá para alterar tipo, processo, base, grupo, situação, supervisor, coordenador ou gerência em todas (`POST /api/equipes/lote`, que muda só o campo escolhido). Só entram as equipes que estão na tela.
+- Depois de alterar ou remover aparece **Desfazer** por 15 segundos. Uma equipe que já teve blitz não pode ser removida: marque como inativa.
+
 ## Planilha de equipes
 
 Na aba **Equipes**, o botão **Exportar planilha** baixa o cadastro completo em `.xlsx`. Editar essa planilha e
 reimportá-la pelo botão **Importar planilha** cria as equipes com prefixo novo e atualiza as equipes com prefixo
 já cadastrado. **A importação nunca remove equipes** — uma linha apagada da planilha não apaga a equipe no
-sistema; para remover, use o botão Remover na própria tela.
+sistema; para remover, use "Remover do cadastro" na ficha da equipe.
 
 A planilha precisa manter as colunas exportadas (Prefixo, Nome, Responsável, Supervisor, Coordenador, Gerência,
 Base, Processo, Tipo de equipe, Status). O "Tipo de equipe" usa o nome do tipo (ex.: "A1 - MOTO"), não o código

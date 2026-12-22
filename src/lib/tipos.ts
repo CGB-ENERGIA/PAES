@@ -76,6 +76,9 @@ export interface Equipe {
 // Campos editáveis de uma equipe (o prefixo identifica a equipe e não muda).
 export type DadosEquipe = Omit<Equipe, "prefixo">;
 
+// Campos que dá para alterar em várias equipes de uma vez.
+export type CampoEmLote = "tipoId" | "processo" | "base" | "grupo" | "status" | "supervisor" | "coordenador" | "gerencia";
+
 // Colaborador do cadastro. Pendente = pedido do app de campo, ainda sem aprovação.
 export interface Colaborador {
   id: number;

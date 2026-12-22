@@ -1,5 +1,6 @@
 import type {
   BlitzResumo,
+  CampoEmLote,
   Dashboard,
   DadosEquipe,
   DadosNovoUsuario,
@@ -126,6 +127,9 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(dados),
     }),
+  // Muda só este campo, em todas as equipes da lista; devolve as equipes como ficaram.
+  alterarEquipes: (prefixos: string[], campo: CampoEmLote, valor: string | null) =>
+    requisitar<Equipe[]>("/api/equipes/lote", { method: "POST", body: JSON.stringify({ prefixos, campo, valor }) }),
   removerEquipe: (prefixo: string) =>
     requisitar<void>(`/api/equipes/${encodeURIComponent(prefixo)}`, { method: "DELETE" }),
   exportarEquipes: () => baixar("/api/equipes/exportar"),
