@@ -245,8 +245,8 @@
   <header class="topo" class:rolado>
     <div class="topo-interno">
       <div class="marca">
-        <!-- A etiqueta de equipamento do ícone do app: ilhó, sigla e faixa de sinalização -->
-        <span class="marca-etiqueta">PAES</span>
+        <img class="simbolo" src="/icons/cgb.png" width="396" height="596" alt="CGB" />
+        <span class="marca-sigla">PAES</span>
         <span class="marca-nome">Programa de Acompanhamento de Equipamento de Segurança</span>
       </div>
 
@@ -341,35 +341,16 @@
   .marca {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
     min-width: 0;
   }
 
-  .marca-etiqueta {
-    position: relative;
-    flex: none;
-    padding: 12px 10px 8px 11px;
-    background: var(--topo-texto);
-    border-bottom: 4px solid var(--atencao);
-    border-radius: 7px;
-    color: #141a21;
+  .marca-sigla {
     font-family: var(--fonte-titulo);
     font-weight: 700;
-    font-size: 1.4rem;
-    line-height: 0.95;
-    letter-spacing: 0.05em;
-  }
-
-  .marca-etiqueta::before {
-    content: "";
-    position: absolute;
-    top: 5px;
-    left: 50%;
-    width: 14px;
-    height: 4px;
-    margin-left: -7px;
-    background: var(--topo-fundo);
-    border-radius: 2px;
+    font-size: 1.75rem;
+    line-height: 1;
+    letter-spacing: 0.04em;
   }
 
   .marca-nome {
@@ -538,9 +519,12 @@
       padding: 0 12px;
     }
 
-    .marca-etiqueta {
-      padding: 10px 9px 6px 10px;
-      font-size: 1.25rem;
+    .marca {
+      gap: 10px;
+    }
+
+    .marca-sigla {
+      font-size: 1.5rem;
     }
 
     /* No celular, as abas viram uma barra fixa no rodapé, ao alcance do polegar. */

@@ -193,7 +193,7 @@
     padding: 10px 0;
     cursor: pointer;
     font-weight: 600;
-    color: var(--primaria);
+    color: var(--primaria-texto);
   }
 
   .acoes-baixas {

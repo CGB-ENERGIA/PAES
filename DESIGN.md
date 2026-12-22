@@ -9,8 +9,8 @@ colors:
   tinta-suave: "#4b5663"
   borda: "#c3ccd6"
   borda-forte: "#8f9bab"
-  primaria: "#1f4e79"
-  primaria-suave: "#dbe7f3"
+  primaria: "#9f183c"
+  primaria-suave: "#f6e2e9"
   ok: "#3fae5a"
   ok-suave: "#dcf1e2"
   atencao: "#f2b233"
@@ -39,11 +39,15 @@ Ferramenta de campo para inspeção de segurança. O sistema é uma etiqueta de 
 
 Duas superfícies usam o mesmo sistema. O **sistema administrativo** (`/`, com login) cobre dashboard, histórico de blitzes, controle de pendências, materiais e equipes; ele consulta e gerencia, não registra blitz. O **app de campo** (`/campo/`, sem login) é o único lugar onde a blitz é registrada, pelo encarregado ou supervisor, com fila offline e PWA próprio.
 
+## Marca
+
+O símbolo é o **ícone oficial da CGB** (`public/icons/cgb.png`, cópia exata do arquivo da empresa, 396×596). Ele **não pode ser alterado**: sem mudar proporção, cores, recorte, contorno, sombra ou efeito. Na tela, use a classe `.simbolo` e mude só a altura. Os ícones de instalação (`cgb-192`, `cgb-512`, `cgb-maskable-512`, `cgb-apple-180`) precisam ser quadrados: são o mesmo símbolo, na mesma proporção, com margem em volta.
+
 ## Colors
 
 - **Fundo aço**: chão da aplicação e furos das etiquetas.
 - **Tinta**: cabeçalho e textos principais; fundo da barra de envio.
-- **Azul-aço (`primaria`)**: somente ação primária, foco e barras de participação.
+- **Vinho da marca (`primaria`)**: tirado do símbolo oficial. Ação primária, seleção, foco e barras de participação. `primaria` preenche, com texto branco; `primaria-texto` é usada em links, ícones e contornos.
 - **Verde, âmbar e vermelho**: sinalização ISO 3864. Verde = conforme, âmbar = não conforme (atenção), vermelho = faltante. Vermelho nunca aparece como decoração.
 
 ## Temas
@@ -51,13 +55,13 @@ Duas superfícies usam o mesmo sistema. O **sistema administrativo** (`/`, com l
 Dois temas com os mesmos nomes de token em `src/app.css`:
 
 - **Claro**: aço claro como chão, tinta quase preta.
-- **Escuro**: grafite profundo como chão (`#0d1116`), superfícies em `#131a21` e `#1a222c`, texto `#e8edf3`. O azul-aço clareia para `#7ab4ea` para manter contraste sobre o fundo. Os estados mantêm o significado da sinalização: verde, âmbar e vermelho.
+- **Escuro**: grafite profundo como chão (`#0d1116`), superfícies em `#131a21` e `#1a222c`, texto `#e8edf3`. O preenchimento passa a `#ba2255`, a cor mais clara do símbolo, e `primaria-texto` clareia para `#f28aa8` para manter contraste sobre o fundo. Os estados mantêm o significado da sinalização: verde, âmbar e vermelho.
 
 O tema é escolhido pelo botão no cabeçalho e salvo no navegador. Sem escolha, segue a preferência do sistema. O cabeçalho usa tokens próprios (`--topo-*`) para que o tema escuro não fique "invertido".
 
 ## Movimento
 
-- Troca de aba: o painel desliza na direção da aba nova e um indicador azul desliza sob a aba ativa.
+- Troca de aba: o painel desliza na direção da aba nova e um realce desliza sob a aba ativa.
 - Dados: contadores e barras crescem; linhas entram em cascata.
 - Avisos: confirmações e erros chegam pelo canto inferior direito.
 - Carregamento: esqueletos com brilho suave em vez de texto de espera.
@@ -69,12 +73,12 @@ Barlow Condensed para títulos, rótulos e chips (caixa alta com tracking leve).
 
 ## Layout
 
-- Cabeçalho escuro com as abas em formato de etiqueta de pasta; a aba ativa assenta sobre o painel com uma faixa azul no topo.
+- Cabeçalho escuro: símbolo, sigla e nome à esquerda, abas com ícones num trilho central, tema e conta à direita. Instalar app e Sair ficam no menu da conta.
 - Conteúdo com largura máxima de 1680px e painéis de 18px de respiro (12px no celular).
-- Mobile: abas em barra fixa no rodapé, com rótulos curtos; cabeçalho em uma linha com a marca, o tema e Sair; tabelas viram cartões, com a descrição ou o título primeiro e o nome de cada coluna ao lado do valor; faixa de identificação da equipe presa no checklist da blitz.
-- Barra de envio (blitz): fixa na parte de baixo. Trilho de progresso colado à borda superior, à esquerda a contagem e o que falta ("2/7 · 5 itens faltam" ou "Pronto para registrar"), à direita a ação principal em azul. No celular, fica acima da barra de abas.
+- Mobile: abas em barra fixa no rodapé, com rótulos curtos; cabeçalho em uma linha com a marca, o tema e a conta; tabelas viram cartões, com a descrição ou o título primeiro e o nome de cada coluna ao lado do valor; faixa de identificação da equipe presa no checklist da blitz.
+- Barra de envio (blitz): fixa na parte de baixo. Trilho de progresso colado à borda superior, à esquerda a contagem e o que falta ("2/7 · 5 itens faltam" ou "Pronto para registrar"), à direita a ação principal na cor da marca. No celular, fica acima da barra de abas.
 - Avisos: no canto inferior direito no computador; no celular, descem do topo, logo abaixo do cabeçalho, para não cobrir a barra de envio nem a de abas.
-- Alvos de toque: pelo menos 44px no celular, inclusive botões de ação, Sair e o alternador de tema.
+- Alvos de toque: pelo menos 44px no celular, inclusive botões de ação, a conta e o alternador de tema.
 
 ## Elevation & Depth
 
@@ -90,7 +94,7 @@ Cantos de 4px nas etiquetas, 6px nos painéis e campos. Ilhó da etiqueta é uma
 - **Chip** (`.chip`): status e grupo (EPI/EPC), em caixa alta.
 - **Segmento de situação**: três botões OK / Não OK / Faltante por item, sem valor padrão. A selecionada assume a cor do status. Em Não OK ou Faltante, um contador informa quantas unidades (quando o item exige mais de uma).
 - **Trilho e preenchimento**: progresso e rankings, animados na entrada.
-- **Situação com cor**: vermelho só para Faltante; Não OK em âmbar; OK em verde. Ações (registrar, instalar, salvar) em azul-aço, nunca em âmbar ou vermelho.
+- **Situação com cor**: vermelho só para Faltante; Não OK em âmbar; OK em verde. Ações (registrar, instalar, salvar) no vinho da marca, nunca em âmbar nem no vermelho-alaranjado de Faltante.
 - **Rótulos de situação**: os mesmos nomes dos botões, em qualquer lugar da tela: OK, Faltante, Não OK.
 - **Planilha de equipes**: exportar e importar na aba Equipes. Importar cria e atualiza por prefixo e nunca remove; erros de linha viram um aviso só.
 - **Ícone de tema**: `IconeTema` é o único ícone de tema, usado no cabeçalho e no login.

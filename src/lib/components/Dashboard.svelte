@@ -224,7 +224,7 @@
   </svg>
 {/snippet}
 
-{#snippet trilho(percentual: number, cor: "azul" | "verde")}
+{#snippet trilho(percentual: number, cor: "marca" | "verde")}
   <span class="trilho-fino" aria-hidden="true"><span class={cor} style:width={`${percentual}%`}></span></span>
 {/snippet}
 
@@ -294,7 +294,7 @@
           <strong>{inteiro(d.equipesParticipantes)}</strong>
           <span>de {inteiro(d.equipesTotais)} equipes inspecionadas ({porcento(d.equipesParticipantes, d.equipesTotais)}%)</span>
         </p>
-        {@render trilho(porcento(d.equipesParticipantes, d.equipesTotais), "azul")}
+        {@render trilho(porcento(d.equipesParticipantes, d.equipesTotais), "marca")}
         <p class="suave">
           {plural(d.totalBlitzes, "blitz", "blitzes")}{d.mes ? " no mês" : d.desde ? ` desde ${formatarData(d.desde)}` : ""}.
           {#if !d.anterior}
@@ -312,7 +312,7 @@
             <li>
               <button type="button" class="processo" onclick={() => verQueFaltam(linha.nome)} disabled={faltam === 0}>
                 <strong>{linha.nome}</strong>
-                {@render trilho(porcento(linha.feitas, linha.total), "azul")}
+                {@render trilho(porcento(linha.feitas, linha.total), "marca")}
                 <span class="processo-conta">{inteiro(linha.feitas)} de {inteiro(linha.total)}</span>
                 <span class="processo-faltam">
                   {faltam === 0 ? "Todas inspecionadas" : `Ver as ${inteiro(faltam)} que faltam`}
@@ -559,8 +559,8 @@
     transition: width 240ms var(--ease-saida);
   }
 
-  .azul {
-    background: var(--primaria);
+  .marca {
+    background: var(--primaria-forte);
   }
 
   .verde {
@@ -649,7 +649,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 4px;
-    color: var(--primaria);
+    color: var(--primaria-texto);
     font-weight: 500;
   }
 
@@ -843,7 +843,7 @@
     background: none;
     border: 0;
     border-top: 1px solid var(--borda);
-    color: var(--primaria);
+    color: var(--primaria-texto);
     font-weight: 600;
   }
 

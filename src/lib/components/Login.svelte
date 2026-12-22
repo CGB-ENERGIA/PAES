@@ -109,6 +109,7 @@
   <main>
     <form class="card" onsubmit={entrar} novalidate>
       <div class="brand">
+        <img class="simbolo simbolo-login" src="/icons/cgb.png" width="396" height="596" alt="CGB" />
         <b>PAES</b>
         <span>Programa de Acompanhamento de Equipamento de Segurança</span>
       </div>
@@ -197,6 +198,7 @@
     --text: var(--tinta);
     --muted: var(--tinta-suave);
     --accent: var(--primaria);
+    --accent-texto: var(--primaria-texto);
     --on-accent: var(--primaria-tinta);
     --tint: color-mix(in srgb, var(--fundo) 50%, transparent);
     --diag: 2px;
@@ -295,6 +297,10 @@
     margin-bottom: 30px;
   }
 
+  .simbolo-login {
+    height: 56px;
+  }
+
   .brand b {
     font: 700 34px/1 "Barlow Condensed", sans-serif;
     letter-spacing: 0.05em;
@@ -365,7 +371,7 @@
 
   input:focus-visible,
   button:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-texto);
     outline-offset: 2px;
   }
 
@@ -384,7 +390,7 @@
   }
 
   .icon-btn[aria-pressed="true"] {
-    color: var(--accent);
+    color: var(--accent-texto);
   }
 
   .submit {
@@ -445,7 +451,7 @@
   }
 
   .theme:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-texto);
     outline-offset: 2px;
   }
 

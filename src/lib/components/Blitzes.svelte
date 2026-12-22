@@ -479,7 +479,7 @@
   }
 
   .cartao-blitz summary:focus-visible {
-    outline: 2px solid var(--primaria);
+    outline: 2px solid var(--primaria-texto);
     outline-offset: 2px;
   }
 

@@ -5,15 +5,16 @@
 // - outros arquivos do próprio app: rede primeiro, com cópia guardada
 // - blitz: sempre pela rede (o envio sem sinal é feito pela fila do próprio app)
 
-const VERSAO = "cem-campo-v5";
+const VERSAO = "cem-campo-v6";
 const CACHE_CASCA = `${VERSAO}-casca`;
 const CACHE_ARQUIVOS = "cem-campo-arquivos";
 const CASCA = [
   "/campo/",
   "/campo/index.html",
   "/campo/manifest.webmanifest",
-  "/icons/icon-192.png",
-  "/icons/icon-512.png",
+  "/icons/cgb.png",
+  "/icons/cgb-192.png",
+  "/icons/cgb-512.png",
 ];
 
 // Respostas de leitura que ficam guardadas para o app funcionar sem sinal.

@@ -93,9 +93,9 @@
     flex: none;
     width: 36px;
     height: 36px;
-    background: var(--topo-destaque);
+    background: #ba2255;
     border-radius: 10px;
-    color: #0d1116;
+    color: #ffffff;
     font-family: var(--fonte-titulo);
     font-weight: 700;
     font-size: 1.02rem;

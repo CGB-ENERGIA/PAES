@@ -17,7 +17,7 @@ const MARGEM = 64;
 // Paleta fixa (tema escuro do app): a imagem fica igual para quem recebe, seja qual for o tema de quem gerou.
 const COR = {
   fundo: "#0c1218",
-  brilho: "rgba(62, 132, 205, 0.16)",
+  brilho: "rgba(186, 34, 85, 0.2)",
   cartao: "#151d26",
   cartaoClaro: "#1b2530",
   borda: "#26313d",
@@ -175,12 +175,12 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
   const totalAberto = itensAbertos * dados.valorMulta;
   const larguraUtil = LARGURA - MARGEM * 2;
 
-  // Fundo escuro com um brilho azul no canto superior.
+  // Fundo escuro com um brilho da cor da marca no canto superior.
   ctx.fillStyle = COR.fundo;
   ctx.fillRect(0, 0, LARGURA, ALTURA);
   const brilho = ctx.createRadialGradient(LARGURA - 120, 40, 0, LARGURA - 120, 40, 760);
   brilho.addColorStop(0, COR.brilho);
-  brilho.addColorStop(1, "rgba(62, 132, 205, 0)");
+  brilho.addColorStop(1, "rgba(186, 34, 85, 0)");
   ctx.fillStyle = brilho;
   ctx.fillRect(0, 0, LARGURA, ALTURA);
   ctx.textBaseline = "alphabetic";
@@ -189,10 +189,15 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
   ctx.textAlign = "left";
   ctx.fillStyle = COR.tinta;
   ctx.font = `700 76px ${FONTE.titulo}`;
-  ctx.fillText("PAES", MARGEM, 132);
+  // O símbolo oficial, na proporção original.
+  const alturaSimbolo = 108;
+  const larguraSimbolo = simbolo ? (alturaSimbolo * simbolo.naturalWidth) / simbolo.naturalHeight : 0;
+  if (simbolo) ctx.drawImage(simbolo, MARGEM, 72, larguraSimbolo, alturaSimbolo);
+  const xMarca = MARGEM + (simbolo ? larguraSimbolo + 26 : 0);
+  ctx.fillText("PAES", xMarca, 132);
   ctx.fillStyle = COR.suave;
   ctx.font = `500 24px ${FONTE.texto}`;
-  ctx.fillText("Programa de Acompanhamento de Equipamento de Segurança", MARGEM, 172);
+  ctx.fillText("Programa de Acompanhamento de Equipamento de Segurança", xMarca, 172);
 
   const data = new Date().toLocaleDateString("pt-BR");
   ctx.font = `500 26px ${FONTE.texto}`;
@@ -308,6 +313,19 @@ export function desenharQuadro(ctx: CanvasRenderingContext2D, dados: DadosMulta,
   ctx.fillText("PAES · Controle de pendências", LARGURA / 2, ALTURA - 34);
 }
 
+let simbolo: HTMLImageElement | null = null;
+
+// Sem o arquivo (sem conexão, por exemplo) a arte sai só com o nome do sistema.
+async function carregarSimbolo() {
+  if (simbolo) return;
+  const imagem = new Image();
+  imagem.src = "/icons/cgb.png";
+  await imagem.decode().then(
+    () => (simbolo = imagem),
+    () => null,
+  );
+}
+
 // Garante que as fontes do app estejam carregadas antes de desenhar.
 async function carregarFontes() {
   if (!("fonts" in document)) return;
@@ -332,7 +350,7 @@ function nomeArquivo(extensao: string) {
 }
 
 export async function gerarImagem(dados: DadosMulta): Promise<File> {
-  await carregarFontes();
+  await Promise.all([carregarFontes(), carregarSimbolo()]);
   const canvas = document.createElement("canvas");
   canvas.width = LARGURA;
   canvas.height = ALTURA;
@@ -368,7 +386,7 @@ const ABERTURA_VIDEO = 800;
 export async function gerarVideo(dados: DadosMulta): Promise<File> {
   const formato = formatoDeVideo();
   if (!formato) throw new Error("Este navegador não grava vídeo. Use a imagem.");
-  await carregarFontes();
+  await Promise.all([carregarFontes(), carregarSimbolo()]);
   const canvas = document.createElement("canvas");
   canvas.width = LARGURA;
   canvas.height = ALTURA;

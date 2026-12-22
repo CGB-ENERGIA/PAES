@@ -1069,7 +1069,7 @@
 
   .ficha[aria-pressed="true"] {
     background: var(--primaria-suave);
-    border-color: var(--primaria);
+    border-color: var(--primaria-texto);
   }
 
   /* ---------- Lista e itens ---------- */
@@ -1188,7 +1188,7 @@
   }
 
   .linha[aria-current="true"] .linha-seta {
-    color: var(--primaria);
+    color: var(--primaria-texto);
   }
 
   .idade.antiga {
@@ -1273,7 +1273,7 @@
     align-items: center;
     gap: 6px;
     min-height: 40px;
-    color: var(--primaria);
+    color: var(--primaria-texto);
     font-weight: 600;
     cursor: pointer;
   }

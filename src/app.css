@@ -2,6 +2,9 @@
  * Etiqueta de equipamento: aço, tinta de estêncil e etiquetas de inspeção.
  * Cores de estado seguem a sinalização ISO 3864: verde conforme, âmbar atenção, vermelho faltante.
  *
+ * A cor principal vem do símbolo oficial da CGB: #9f183c, #7d162a e #ba2255 são cores dele. --primaria preenche botões e
+ * seleções (com texto branco); --primaria-texto é a mesma cor em links, ícones e contornos, mais clara no tema escuro.
+ *
  * Dois temas com os mesmos nomes de token. Claro é o padrão; escuro entra por
  * data-theme="dark" ou, sem escolha explícita, pela preferência do sistema.
  */
@@ -17,10 +20,11 @@
   --borda: #c3ccd6;
   --borda-forte: #8f9bab;
 
-  --primaria: #1f4e79;
-  --primaria-forte: #173c5e;
+  --primaria: #9f183c;
+  --primaria-forte: #7d162a;
+  --primaria-texto: #9f183c;
   --primaria-tinta: #ffffff;
-  --primaria-suave: #dbe7f3;
+  --primaria-suave: #f6e2e9;
 
   --ok: #3fae5a;
   --ok-tinta: #0d2616;
@@ -61,10 +65,11 @@
     --borda: #2a3440;
     --borda-forte: #4f5c6b;
 
-    --primaria: #7ab4ea;
-    --primaria-forte: #a2cdf2;
-    --primaria-tinta: #0d1116;
-    --primaria-suave: #17283b;
+    --primaria: #ba2255;
+    --primaria-forte: #d43d6e;
+    --primaria-texto: #f28aa8;
+    --primaria-tinta: #ffffff;
+    --primaria-suave: #3a1a28;
 
     --ok: #3fae5a;
     --ok-tinta: #0d2616;
@@ -105,10 +110,11 @@
   --borda: #2a3440;
   --borda-forte: #4f5c6b;
 
-  --primaria: #7ab4ea;
-  --primaria-forte: #a2cdf2;
-  --primaria-tinta: #0d1116;
-  --primaria-suave: #17283b;
+  --primaria: #ba2255;
+  --primaria-forte: #d43d6e;
+  --primaria-texto: #f28aa8;
+  --primaria-tinta: #ffffff;
+  --primaria-suave: #3a1a28;
 
   --ok: #3fae5a;
   --ok-tinta: #0d2616;
@@ -144,7 +150,7 @@
   /* Altura do cabeçalho fixo: usada por faixas que ficam presas logo abaixo dele. */
   --altura-topo: 64px;
   /* O topo é escuro nos dois temas, então o destaque e o realce dele também não mudam. */
-  --topo-destaque: #7ab4ea;
+  --topo-destaque: #f28aa8;
   --topo-realce: rgba(255, 255, 255, 0.09);
   --fonte-texto: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --fonte-titulo: "Barlow Condensed", "Barlow", system-ui, sans-serif;
@@ -241,13 +247,22 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 button:focus-visible {
-  outline: 3px solid var(--primaria);
+  outline: 3px solid var(--primaria-texto);
   outline-offset: 2px;
 }
 
 input::placeholder {
   color: var(--tinta-suave);
   opacity: 0.8;
+}
+
+/* Símbolo oficial da CGB: o arquivo original, sem recorte nem efeito. Só a altura muda; a largura segue a proporção dele. */
+.simbolo {
+  display: block;
+  flex: none;
+  width: auto;
+  height: 40px;
+  object-fit: contain;
 }
 
 .sr-only {
@@ -355,7 +370,7 @@ input::placeholder {
   transition: var(--transicao-cor);
 }
 
-/* EPI é a informação comum: fica neutro. O azul-aço fica reservado para ações. */
+/* EPI é a informação comum: fica neutro. A cor da marca fica reservada para ações. */
 .chip-epi {
   background: var(--fundo);
   color: var(--tinta);
@@ -367,7 +382,7 @@ input::placeholder {
   color: var(--superficie);
 }
 
-/* Grupo da equipe (SPOT): o azul da marca, para se distinguir do chip do processo, que é neutro. */
+/* Grupo da equipe (SPOT): a cor da marca, para se distinguir do chip do processo, que é neutro. */
 .chip-grupo {
   background: var(--primaria);
   color: var(--primaria-tinta);
@@ -447,7 +462,7 @@ input::placeholder {
   background: none;
   border: 0;
   border-radius: var(--raio);
-  color: var(--primaria);
+  color: var(--primaria-texto);
   font-weight: 600;
   cursor: pointer;
 }
@@ -787,7 +802,7 @@ input:disabled {
 
 .pessoa.ativo {
   background: var(--primaria-suave);
-  border-color: var(--primaria);
+  border-color: var(--primaria-texto);
   color: var(--tinta);
 }
 

@@ -49,7 +49,7 @@
     width: 18px;
     height: 18px;
     border: 2.5px solid var(--borda-forte);
-    border-top-color: var(--primaria);
+    border-top-color: var(--primaria-texto);
     border-radius: 50%;
     animation: girar 0.8s linear infinite;
   }

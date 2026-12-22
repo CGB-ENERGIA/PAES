@@ -5,10 +5,10 @@
 // - materiais e equipes: rede primeiro, com cópia em cache para uso sem conexão
 // - login, sessão, blitz e dashboard: sempre pela rede, nunca em cache
 
-const VERSAO = "cem-v2";
+const VERSAO = "cem-v3";
 const CACHE_CASCA = `${VERSAO}-casca`;
 const CACHE_DADOS = "cem-dados";
-const CASCA = ["/", "/index.html", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
+const CASCA = ["/", "/index.html", "/manifest.webmanifest", "/icons/cgb.png", "/icons/cgb-192.png", "/icons/cgb-512.png"];
 
 const ROTAS_DE_DADOS = ["/api/materiais", "/api/equipes"];
 

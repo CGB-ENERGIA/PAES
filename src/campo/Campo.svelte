@@ -657,6 +657,7 @@
 
 <header class="topo-campo">
   <div class="marca">
+    <img class="simbolo" src="/icons/cgb.png" width="396" height="596" alt="CGB" />
     <span class="marca-sigla">PAES</span>
     <span class="marca-nome">Programa de Acompanhamento de Equipamento de Segurança</span>
   </div>
@@ -1234,8 +1235,8 @@
 
   @media (hover: hover) {
     .foto-nova:hover {
-      border-color: var(--primaria);
-      color: var(--primaria);
+      border-color: var(--primaria-texto);
+      color: var(--primaria-texto);
       background: var(--primaria-suave);
     }
   }
@@ -1254,7 +1255,7 @@
   }
 
   .foto-nova:focus-within {
-    outline: 3px solid var(--primaria);
+    outline: 3px solid var(--primaria-texto);
     outline-offset: 2px;
   }
 
@@ -1314,24 +1315,24 @@
   .opcao-modo:active {
     transform: scale(0.985);
     background: var(--primaria-suave);
-    border-color: var(--primaria);
+    border-color: var(--primaria-texto);
   }
 
   .opcao-modo:focus-visible {
-    outline: 2px solid var(--primaria);
+    outline: 2px solid var(--primaria-texto);
     outline-offset: 3px;
   }
 
   @media (hover: hover) {
     .opcao-modo:hover {
       transform: translateY(-2px);
-      border-color: var(--primaria);
+      border-color: var(--primaria-texto);
       box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
     }
 
     .opcao-modo:hover .opcao-seta {
       transform: translateX(3px);
-      color: var(--primaria);
+      color: var(--primaria-texto);
     }
   }
 
@@ -1342,7 +1343,7 @@
     height: 56px;
     background: var(--primaria-suave);
     border-radius: var(--raio);
-    color: var(--primaria);
+    color: var(--primaria-texto);
   }
 
   .opcao-icone svg {
@@ -1371,7 +1372,7 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--primaria);
+    color: var(--primaria-texto);
   }
 
   .opcao-detalhe {
@@ -1772,7 +1773,7 @@
 
   .foto-troca-nova:focus-within,
   .foto-troca-refazer:focus-within {
-    outline: 3px solid var(--primaria);
+    outline: 3px solid var(--primaria-texto);
     outline-offset: 2px;
   }
 

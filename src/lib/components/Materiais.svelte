@@ -688,7 +688,7 @@
   }
 
   .quantidade-tipo.com-valor :global(input) {
-    border-color: var(--primaria);
+    border-color: var(--primaria-texto);
     font-weight: 600;
   }
 
@@ -757,7 +757,7 @@
   }
 
   .opcao-grupo.marcado {
-    border-color: var(--primaria);
+    border-color: var(--primaria-texto);
     background: color-mix(in srgb, var(--primaria) 10%, transparent);
   }
 
@@ -813,7 +813,7 @@
   }
 
   .tipo-etiqueta:hover {
-    border-color: var(--primaria);
+    border-color: var(--primaria-texto);
   }
 
   .tipo-etiqueta:active {
@@ -821,7 +821,7 @@
   }
 
   .tipo-etiqueta:focus-visible {
-    outline: 2px solid var(--primaria);
+    outline: 2px solid var(--primaria-texto);
     outline-offset: 2px;
   }
 

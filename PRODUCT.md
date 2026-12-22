@@ -43,13 +43,13 @@ The material list is the official reference sheet (`Estrutura de referencia cgb 
 
 ## Brand Commitments
 
-None beyond the name. "PAES" stands for **Programa de Acompanhamento de Equipamento de Segurança** (renamed from "CEM · Consulta de Equipamentos e Materiais" at the user's request) and is shown in the header as that full name. The user chose to create the visual identity itself.
+None beyond the name. "PAES" stands for **Programa de Acompanhamento de Equipamento de Segurança** (renamed from "CEM · Consulta de Equipamentos e Materiais" at the user's request) and is shown in the header as that full name. The symbol is the official CGB icon (`public/icons/cgb.png`), supplied by the user: it must never be altered or have its proportions changed. The palette follows it.
 
 ## Evidence on Hand
 
 - Material reference: `C:\Users\Italo\Downloads\Estrutura de referencia cgb 2026.xlsx` (224 items, 11 team types).
 - Requirements summary from the team's chat: material list per team type, blitz with process/prefix/crew/date, monthly dashboard with rankings.
-- Absent: logo files, brand manual, real blitz records, photos of field use. Do not invent any of them.
+- Absent: brand manual, real blitz records, photos of field use. Do not invent any of them.
 
 ## Product Principles
 

@@ -176,7 +176,7 @@
     flex: none;
     width: 19px;
     height: 19px;
-    color: var(--primaria);
+    color: var(--primaria-texto);
   }
 
   .abre {
