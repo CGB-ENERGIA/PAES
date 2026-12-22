@@ -4,10 +4,10 @@
   import { api } from "../api";
   import { DIAS_PENDENCIA_ANTIGA, ROTULO_ESCOPO } from "../compartilhado";
   import type { AlvoControle, Dashboard, Materiais, RankingEquipe } from "../tipos";
-  import { dataHoje, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
+  import { TODAS_AS_DATAS, dataHoje, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { guardarEstado, lerEstado } from "../estado";
   import Carregando from "./Carregando.svelte";
-  import SeletorMes from "./SeletorMes.svelte";
+  import SeletorPeriodo from "./SeletorPeriodo.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
@@ -34,6 +34,7 @@
     mostrarTodas: false,
   });
 
+  // Um mês (AAAA-MM) ou todas as datas.
   let mes = $state(salvo.mes);
   let situacao = $state<Situacao>(salvo.situacao);
   let processo = $state(salvo.processo);
@@ -82,10 +83,11 @@
   const inteiro = (valor: number) => numero.format(valor);
   const plural = (n: number, um: string, varios: string) => `${inteiro(n)} ${n === 1 ? um : varios}`;
   const nomeMes = (valor: string) => formatarMes(valor).split(" ")[0];
-  const maiuscula = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1);
   const porcento = (parte: number, total: number) => (total > 0 ? Math.round((parte / total) * 100) : 0);
 
-  const mesAtual = $derived(mes === mesHoje());
+  const todasAsDatas = $derived(mes === TODAS_AS_DATAS);
+  // Mês corrente e todas as datas chegam até hoje: aí "há N dias" diz mais que a contagem de blitzes.
+  const chegaAteHoje = $derived(todasAsDatas || mes === mesHoje());
 
   function textoIdade(dia: string): string {
     const meioDia = (d: string) => Date.parse(`${d.slice(0, 10)}T12:00:00`);
@@ -241,7 +243,7 @@
     {#if equipe.ultimaData}
       <span>{formatarData(equipe.ultimaData)}</span>
       <span class="suave">
-        {mesAtual ? textoIdade(equipe.ultimaData) : plural(equipe.blitzes, "blitz no mês", "blitzes no mês")}{equipe.ultimoEscopo && equipe.ultimoEscopo !== "todos"
+        {chegaAteHoje ? textoIdade(equipe.ultimaData) : plural(equipe.blitzes, "blitz no mês", "blitzes no mês")}{equipe.ultimoEscopo && equipe.ultimoEscopo !== "todos"
           ? `, ${ROTULO_ESCOPO[equipe.ultimoEscopo].replace("Só", "só")}`
           : ""}
       </span>
@@ -272,7 +274,7 @@
 <section class="dash">
   <header class="dash-topo">
     <h2>Dashboard</h2>
-    <SeletorMes bind:mes />
+    <SeletorPeriodo bind:periodo={mes} />
   </header>
 
   {#if erro}
@@ -287,15 +289,17 @@
     {@const p = d.pendencias}
     <div class="resumo">
       <section class="cartao" aria-labelledby="titulo-inspecoes">
-        <h3 id="titulo-inspecoes">Inspeções em {formatarMes(d.mes)}</h3>
+        <h3 id="titulo-inspecoes">{d.mes ? `Inspeções em ${formatarMes(d.mes)}` : "Inspeções em todas as datas"}</h3>
         <p class="destaque">
           <strong>{inteiro(d.equipesParticipantes)}</strong>
           <span>de {inteiro(d.equipesTotais)} equipes inspecionadas ({porcento(d.equipesParticipantes, d.equipesTotais)}%)</span>
         </p>
         {@render trilho(porcento(d.equipesParticipantes, d.equipesTotais), "azul")}
         <p class="suave">
-          {maiuscula(plural(d.totalBlitzes, "blitz", "blitzes"))} no mês.
-          {#if d.anterior.blitzes > 0}
+          {plural(d.totalBlitzes, "blitz", "blitzes")}{d.mes ? " no mês" : d.desde ? ` desde ${formatarData(d.desde)}` : ""}.
+          {#if !d.anterior}
+            {inteiro(d.naoParticipantes.length)} {d.naoParticipantes.length === 1 ? "equipe nunca foi inspecionada" : "equipes nunca foram inspecionadas"}.
+          {:else if d.anterior.blitzes > 0}
             Em {nomeMes(d.anterior.mes)} foram {plural(d.anterior.equipes, "equipe", "equipes")} e {plural(d.anterior.blitzes, "blitz", "blitzes")}.
           {:else}
             Nenhuma em {nomeMes(d.anterior.mes)}.
@@ -327,7 +331,7 @@
             <strong>{inteiro(p.abertas)}</strong>
             <span>{p.abertas === 1 ? "item em aberto" : "itens em aberto"}{p.equipes > 0 ? `, em ${plural(p.equipes, "equipe", "equipes")}` : ""}</span>
           </p>
-          <p class="suave">Contando todos os meses, não só {nomeMes(d.mes)}.</p>
+          <p class="suave">Contando todas as datas{d.mes ? `, não só ${nomeMes(d.mes)}` : ""}.</p>
           {#if p.abertas > 0}
             <div class="atalhos">
               <button type="button" class="botao" onclick={() => abrirControle({ vista: "equipe" })}>Resolver no Controle</button>
@@ -341,14 +345,14 @@
           {/if}
 
           <div class="do-mes">
-            <h4>Encontradas em {nomeMes(d.mes)}</h4>
-            {#if p.encontradasNoMes === 0}
-              <p class="suave">Nenhuma Troca ou Faltante nas blitzes do mês.</p>
+            <h4>{d.mes ? `Encontradas em ${nomeMes(d.mes)}` : "Encontradas em todas as datas"}</h4>
+            {#if p.encontradas === 0}
+              <p class="suave">Nenhuma Troca ou Faltante nas blitzes{d.mes ? " do mês" : ""}.</p>
             {:else}
-              {@render trilho(porcento(p.resolvidasDoMes, p.encontradasNoMes), "verde")}
+              {@render trilho(porcento(p.resolvidas, p.encontradas), "verde")}
               <p>
-                <strong>{inteiro(p.resolvidasDoMes)} de {inteiro(p.encontradasNoMes)}</strong> já resolvidas
-                <span class="suave">({porcento(p.resolvidasDoMes, p.encontradasNoMes)}%)</span>
+                <strong>{inteiro(p.resolvidas)} de {inteiro(p.encontradas)}</strong> já resolvidas
+                <span class="suave">({porcento(p.resolvidas, p.encontradas)}%)</span>
               </p>
             {/if}
           </div>
@@ -359,7 +363,7 @@
     <div class="corpo">
       <section class="cartao sem-borda-interna" aria-labelledby="titulo-equipes">
         <div class="cartao-topo">
-          <h3 id="titulo-equipes" bind:this={tituloEquipes} tabindex="-1">Equipes em {nomeMes(d.mes)}</h3>
+          <h3 id="titulo-equipes" bind:this={tituloEquipes} tabindex="-1">{d.mes ? `Equipes em ${nomeMes(d.mes)}` : "Equipes em todas as datas"}</h3>
           <div class="alternador" role="group" aria-label="Situação das equipes">
             {#each situacoes as s (s.valor)}
               <button type="button" aria-pressed={situacao === s.valor} onclick={() => escolherSituacao(s.valor)}>
@@ -392,11 +396,11 @@
             {#if temFiltro}
               Nenhuma equipe com esses filtros.
             {:else if situacao === "pendencia"}
-              Nenhuma equipe inspecionada no mês tem pendência em aberto.
+              Nenhuma equipe inspecionada{todasAsDatas ? "" : " no mês"} tem pendência em aberto.
             {:else if situacao === "em-dia"}
-              Nenhuma equipe em dia neste mês ainda.
+              Nenhuma equipe em dia{todasAsDatas ? "" : " neste mês"} ainda.
             {:else}
-              Todas as equipes do cadastro foram inspecionadas neste mês.
+              Todas as equipes do cadastro {todasAsDatas ? "já foram inspecionadas" : "foram inspecionadas neste mês"}.
             {/if}
           </p>
         {:else}
@@ -428,7 +432,7 @@
       <section class="cartao sem-borda-interna" aria-labelledby="titulo-materiais">
         <div class="cartao-topo">
           <h3 id="titulo-materiais">O que mais falta agora</h3>
-          <p class="suave">Materiais com mais itens em aberto, de todos os meses.</p>
+          <p class="suave">Materiais com mais itens em aberto, de todas as datas.</p>
         </div>
         {#if d.materiais.length === 0}
           <p class="vazio">Nenhum material em falta.</p>
@@ -458,7 +462,7 @@
       </section>
     </div>
   {:else if carregando}
-    <Carregando mensagem={`Carregando ${formatarMes(mes)}...`} linhas={4} />
+    <Carregando mensagem={todasAsDatas ? "Carregando todas as datas..." : `Carregando ${formatarMes(mes)}...`} linhas={4} />
   {/if}
 </section>
 

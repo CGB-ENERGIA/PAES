@@ -319,21 +319,24 @@ export interface AlvoControle {
 }
 
 export interface Dashboard {
-  mes: string;
+  // Nulo: todas as datas.
+  mes: string | null;
+  // Data da blitz mais antiga; nulo se não há nenhuma.
+  desde: string | null;
   totalBlitzes: number;
   equipesParticipantes: number;
   equipesTotais: number;
-  // O mês anterior, para comparar.
-  anterior: { mes: string; blitzes: number; equipes: number };
+  // O mês anterior, para comparar. Nulo com todas as datas.
+  anterior: { mes: string; blitzes: number; equipes: number } | null;
   // Trocas e Faltantes no Controle; nulo se o controle não está ativo no banco.
   pendencias: {
     // Em aberto agora, de qualquer mês.
     abertas: number;
     equipes: number;
     antigas: number;
-    // Encontradas nas blitz do mês e quantas delas já foram resolvidas.
-    encontradasNoMes: number;
-    resolvidasDoMes: number;
+    // Encontradas nas blitz do período e quantas delas já foram resolvidas.
+    encontradas: number;
+    resolvidas: number;
   } | null;
   participantes: RankingEquipe[];
   naoParticipantes: RankingEquipe[];

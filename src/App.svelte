@@ -10,11 +10,13 @@
   import BarraCarregando from "./lib/components/BarraCarregando.svelte";
   import Avisos from "./lib/components/Avisos.svelte";
   import Login from "./lib/components/Login.svelte";
+  import IconeAba from "./lib/components/IconeAba.svelte";
   import IconeTema from "./lib/components/IconeTema.svelte";
+  import MenuConta from "./lib/components/MenuConta.svelte";
   import { api, ErroSemConexao } from "./lib/api";
   import { instalacao, instalarApp, limparDadosGuardados } from "./lib/pwa.svelte";
   import { deslizarPainel, reduzirMovimento } from "./lib/actions/animar";
-  import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, podeEditar, sessao } from "./lib/sessao.svelte";
+  import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, sessao } from "./lib/sessao.svelte";
   import { alternarTema, tema } from "./lib/tema.svelte";
   import { guardarEstado, lerEstado } from "./lib/estado";
   import type { AlvoControle } from "./lib/tipos";
@@ -76,7 +78,11 @@
     guardarEstado("rolagem", rolagens);
   }
 
+  // Com a página rolada, o topo ganha sombra e se separa do conteúdo que passa por baixo.
+  let rolado = $state(false);
+
   function aoRolar() {
+    rolado = window.scrollY > 4;
     if (rafRolagem) return;
     rafRolagem = requestAnimationFrame(() => {
       rafRolagem = 0;
@@ -187,16 +193,32 @@
     primeiraPintura = false;
   });
 
-  $effect(() => {
-    void aba;
+  // O realce fica sob a aba ativa: desliza na troca e só se ajusta quando a barra muda de tamanho (janela, fonte carregada).
+  function moverIndicador(animado: boolean) {
     const botao = listaAbas?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!botao || !indicador) return;
     const destino = { x: botao.offsetLeft, width: botao.offsetWidth };
-    if (reduzirMovimento()) {
+    if (!animado || reduzirMovimento()) {
+      gsap.killTweensOf(indicador);
       gsap.set(indicador, destino);
       return;
     }
-    gsap.to(indicador, { ...destino, duration: 0.6, ease: "expo.out" });
+    gsap.to(indicador, { ...destino, duration: 0.6, ease: "expo.out", overwrite: true });
+  }
+
+  let abaIndicada: Aba | null = null;
+
+  $effect(() => {
+    const animado = abaIndicada !== null && abaIndicada !== aba;
+    abaIndicada = aba;
+    moverIndicador(animado);
+  });
+
+  $effect(() => {
+    if (!listaAbas) return;
+    const observador = new ResizeObserver(() => moverIndicador(false));
+    observador.observe(listaAbas);
+    return () => observador.disconnect();
   });
 </script>
 
@@ -220,48 +242,39 @@
     <button type="button" class="instalar instalar-login" onclick={instalarApp}>Instalar app</button>
   {/if}
 {:else}
-  <header class="topo">
+  <header class="topo" class:rolado>
     <div class="topo-interno">
       <div class="marca">
-        <span class="marca-sigla">PAES</span>
+        <!-- A etiqueta de equipamento do ícone do app: ilhó, sigla e faixa de sinalização -->
+        <span class="marca-etiqueta">PAES</span>
         <span class="marca-nome">Programa de Acompanhamento de Equipamento de Segurança</span>
       </div>
 
+      <div class="abas" role="tablist" aria-label="Seções" bind:this={listaAbas}>
+        <span class="indicador" bind:this={indicador} aria-hidden="true"></span>
+        {#each abas as item (item.id)}
+          <button
+            type="button"
+            role="tab"
+            id={`aba-${item.id}`}
+            aria-controls={`painel-${item.id}`}
+            class="aba"
+            class:ativa={aba === item.id}
+            aria-selected={aba === item.id}
+            tabindex={aba === item.id ? 0 : -1}
+            onclick={() => irPara(item.id)}
+            onkeydown={navegarAbas}
+          >
+            <IconeAba nome={item.id} />
+            <span class="rotulo-longo">{item.rotulo}</span>
+            <span class="rotulo-curto">{item.curto}</span>
+          </button>
+        {/each}
+      </div>
+
       <div class="comandos">
-        <div class="abas" role="tablist" aria-label="Seções" bind:this={listaAbas}>
-          {#each abas as item (item.id)}
-            <button
-              type="button"
-              role="tab"
-              id={`aba-${item.id}`}
-              aria-controls={`painel-${item.id}`}
-              class="aba"
-              class:ativa={aba === item.id}
-              aria-selected={aba === item.id}
-              tabindex={aba === item.id ? 0 : -1}
-              onclick={() => irPara(item.id)}
-              onkeydown={navegarAbas}
-            >
-              <span class="rotulo-longo">{item.rotulo}</span>
-              <span class="rotulo-curto">{item.curto}</span>
-            </button>
-          {/each}
-          <span class="indicador" bind:this={indicador} aria-hidden="true"></span>
-        </div>
-
-        {#if instalacao.disponivel}
-          <button type="button" class="instalar" onclick={instalarApp}>Instalar app</button>
-        {/if}
-
         {@render botaoTema()}
-
-        <div class="sessao">
-          {#if !podeEditar()}
-            <span class="chip modo-consulta" title="Seu perfil permite consultar, não alterar.">Somente consulta</span>
-          {/if}
-          <span class="usuario" title={sessao.usuario?.login}>{sessao.usuario?.nome}</span>
-          <button type="button" class="sair" onclick={sair}>Sair</button>
-        </div>
+        <MenuConta {sair} />
       </div>
     </div>
   </header>
@@ -303,164 +316,151 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    background: var(--topo-fundo);
+    background: linear-gradient(color-mix(in srgb, var(--topo-fundo) 94%, white), var(--topo-fundo));
     color: var(--topo-texto);
-    box-shadow: 0 1px 0 var(--topo-borda);
-    transition: background-color 180ms ease;
+    border-bottom: 1px solid var(--topo-borda);
+    transition: box-shadow 240ms ease;
   }
 
+  .topo.rolado {
+    box-shadow: 0 10px 28px -10px rgba(0, 0, 0, 0.55);
+  }
+
+  /* As laterais têm a mesma largura, então as abas ficam no centro da tela */
   .topo-interno {
-    max-width: 1680px;
-    margin: 0 auto;
-    padding: 0 20px;
-    min-height: 60px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 24px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
-    justify-content: space-between;
+    gap: 20px;
+    max-width: 1680px;
+    min-height: var(--altura-topo);
+    margin: 0 auto;
+    padding: 0 16px;
   }
 
-  /* Sigla e nome por extenso lado a lado, com um fio separando; o nome quebra em duas linhas equilibradas */
   .marca {
     display: flex;
     align-items: center;
     gap: 14px;
-    padding: 10px 0;
+    min-width: 0;
   }
 
-  .marca-sigla {
+  .marca-etiqueta {
+    position: relative;
+    flex: none;
+    padding: 12px 10px 8px 11px;
+    background: var(--topo-texto);
+    border-bottom: 4px solid var(--atencao);
+    border-radius: 7px;
+    color: #141a21;
     font-family: var(--fonte-titulo);
     font-weight: 700;
-    font-size: 1.75rem;
-    line-height: 1;
+    font-size: 1.4rem;
+    line-height: 0.95;
     letter-spacing: 0.05em;
-    color: var(--topo-texto);
+  }
+
+  .marca-etiqueta::before {
+    content: "";
+    position: absolute;
+    top: 5px;
+    left: 50%;
+    width: 14px;
+    height: 4px;
+    margin-left: -7px;
+    background: var(--topo-fundo);
+    border-radius: 2px;
   }
 
   .marca-nome {
-    max-width: 250px;
-    padding-left: 14px;
-    border-left: 1px solid var(--topo-borda);
-    font-size: 0.72rem;
-    font-weight: 500;
-    line-height: 1.35;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    text-wrap: balance;
+    max-width: 230px;
     color: var(--topo-suave);
+    font-size: 0.86rem;
+    line-height: 1.3;
+    text-wrap: balance;
   }
 
   .comandos {
     display: flex;
-    align-items: stretch;
-    gap: 12px;
-    align-self: stretch;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
   }
 
+  /* Trilho das abas, com o realce que desliza até a aba ativa */
   .abas {
     position: relative;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-self: stretch;
+    padding: 4px;
+    background: color-mix(in srgb, black 28%, var(--topo-fundo));
+    border-radius: 14px;
+    box-shadow: inset 0 0 0 1px var(--topo-borda);
   }
 
-  /* Abas com formato de etiqueta de pasta: a ativa "assenta" sobre o painel */
   .aba {
     position: relative;
-    background: transparent;
-    border: 0;
-    border-radius: 4px 4px 0 0;
-    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     min-height: 44px;
+    padding: 0 15px 0 12px;
+    background: none;
+    border: 0;
+    border-radius: 10px;
     color: var(--topo-suave);
-    font-family: var(--fonte-titulo);
     font-weight: 600;
-    font-size: 1.02rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    transition: color 180ms ease, background-color 180ms ease;
+    font-size: 0.97rem;
+    white-space: nowrap;
+    transition: color 180ms ease;
   }
 
-  .aba:hover {
-    color: var(--topo-texto);
-    background: color-mix(in srgb, var(--topo-texto) 8%, transparent);
-  }
-
+  .aba:hover,
   .aba.ativa {
-    color: var(--tinta);
-    background: var(--fundo);
+    color: var(--topo-texto);
   }
 
-  .aba:focus-visible {
-    outline-color: var(--atencao);
+  .aba :global(svg) {
+    transition: color 180ms ease;
   }
 
-  /* Indicador deslizante: uma faixa azul no topo da aba ativa, animada pelo GSAP */
+  .aba.ativa :global(svg) {
+    color: var(--topo-destaque);
+  }
+
+  .topo :global(button:focus-visible) {
+    outline-color: var(--topo-destaque);
+  }
+
   .indicador {
     position: absolute;
-    top: 0;
+    top: 4px;
+    bottom: 4px;
     left: 0;
-    height: 3px;
     width: 0;
-    background: var(--primaria);
-    border-radius: 0 0 3px 3px;
+    background: color-mix(in srgb, var(--topo-fundo) 84%, white);
+    border-radius: 10px;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 4px 10px -2px rgba(0, 0, 0, 0.5);
     pointer-events: none;
   }
 
   .alternar-tema {
     display: grid;
     place-items: center;
-    width: 40px;
-    height: 40px;
-    align-self: center;
+    width: 44px;
+    height: 44px;
     padding: 0;
-    background: transparent;
-    border: 1px solid var(--topo-borda);
-    border-radius: var(--raio);
-    color: var(--topo-texto);
-    transition: background-color 160ms ease, transform 160ms ease;
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    color: var(--topo-suave);
+    transition: background-color 160ms ease, color 160ms ease;
   }
 
   .alternar-tema:hover {
-    background: color-mix(in srgb, var(--topo-texto) 10%, transparent);
-  }
-
-  .alternar-tema:active {
-    transform: scale(0.96);
-  }
-
-  .modo-consulta {
-    margin-right: 10px;
-    white-space: nowrap;
-  }
-
-  .sessao {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding-left: 12px;
-    border-left: 1px solid var(--topo-borda);
-  }
-
-  .usuario {
-    font-size: 0.9rem;
-    color: var(--topo-suave);
-    white-space: nowrap;
-  }
-
-  .sair {
-    padding: 7px 12px;
-    background: transparent;
-    border: 1px solid var(--topo-borda);
-    border-radius: var(--raio);
+    background: var(--topo-realce);
     color: var(--topo-texto);
-    font-family: var(--fonte-titulo);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    transition: background-color 160ms ease;
   }
 
   .instalar {
@@ -483,10 +483,6 @@
     z-index: 20;
   }
 
-  .sair:hover {
-    background: color-mix(in srgb, var(--topo-texto) 10%, transparent);
-  }
-
   .conteudo {
     max-width: 1680px;
     margin: 0 auto;
@@ -497,42 +493,54 @@
     display: none;
   }
 
-  @media (max-width: 640px) {
-    /* Cabeçalho em uma linha: marca à esquerda, tema e sair à direita. */
-    .topo-interno {
-      flex-wrap: nowrap;
-      min-height: var(--altura-topo);
-      padding: 0 12px;
-      gap: 8px;
-    }
-
-    .marca {
-      padding: 0;
-    }
-
+  @media (max-width: 1500px) {
     .marca-nome {
       display: none;
     }
+  }
 
-    .comandos {
-      flex: 1;
-      align-items: center;
-      justify-content: flex-end;
+  /* Tablet e janela estreita: só os nomes, sem ícones */
+  @media (max-width: 1000px) {
+    .topo-interno {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      gap: 12px;
+    }
+
+    .abas {
+      justify-self: center;
+    }
+
+    .aba {
+      padding: 0 11px;
+    }
+
+    .aba :global(svg) {
+      display: none;
+    }
+  }
+
+  @media (max-width: 800px) {
+    .topo-interno {
       gap: 8px;
+      padding: 0 10px;
     }
 
-    .sessao {
-      padding-left: 8px;
+    .aba {
+      padding: 0 6px;
+      font-size: 0.88rem;
+    }
+  }
+
+  @media (max-width: 640px) {
+    /* Cabeçalho em uma linha: marca à esquerda, tema e conta à direita. */
+    .topo-interno {
+      grid-template-columns: 1fr auto;
+      padding: 0 12px;
     }
 
-    .sair {
-      min-height: 44px;
-      padding: 0 14px;
-    }
-
-    .alternar-tema {
-      width: 44px;
-      height: 44px;
+    .marca-etiqueta {
+      padding: 10px 9px 6px 10px;
+      font-size: 1.25rem;
     }
 
     /* No celular, as abas viram uma barra fixa no rodapé, ao alcance do polegar. */
@@ -545,27 +553,27 @@
       display: grid;
       grid-auto-flow: column;
       grid-auto-columns: minmax(0, 1fr);
+      justify-self: stretch;
+      padding: 0 4px env(safe-area-inset-bottom);
       background: var(--topo-fundo);
-      border-top: 1px solid var(--topo-borda);
-      padding-bottom: env(safe-area-inset-bottom);
+      border-radius: 0;
+      box-shadow: 0 -1px 0 var(--topo-borda), 0 -8px 20px -8px rgba(0, 0, 0, 0.4);
     }
 
     .aba {
-      display: flex;
       flex-direction: column;
-      align-items: center;
       justify-content: center;
-      gap: 2px;
-      min-height: 58px;
-      padding: 6px 2px;
-      border-radius: 0;
-      font-size: 0.82rem;
+      gap: 5px;
+      min-height: 62px;
+      padding: 4px 0;
+      font-size: 0.78rem;
       line-height: 1.1;
     }
 
-    .aba.ativa {
-      color: var(--topo-texto);
-      background: transparent;
+    .aba :global(svg) {
+      display: block;
+      width: 22px;
+      height: 22px;
     }
 
     .rotulo-longo {
@@ -576,12 +584,15 @@
       display: inline;
     }
 
+    /* Só atrás do ícone */
     .indicador {
-      top: 0;
-    }
-
-    .usuario {
-      display: none;
+      top: 6px;
+      bottom: auto;
+      height: 30px;
+      padding: 0 6px;
+      border-radius: 16px;
+      background-clip: content-box;
+      box-shadow: none;
     }
 
     .conteudo {

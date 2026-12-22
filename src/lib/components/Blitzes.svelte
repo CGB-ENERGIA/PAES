@@ -3,13 +3,13 @@
   import { api } from "../api";
   import { ROTULO_ESCOPO, blitzDoEncarregado } from "../compartilhado";
   import type { BlitzResumo, FotoBlitz, Materiais } from "../tipos";
-  import { formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
+  import { TODAS_AS_DATAS, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
   import Carregando from "./Carregando.svelte";
-  import SeletorMes from "./SeletorMes.svelte";
+  import SeletorPeriodo from "./SeletorPeriodo.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
@@ -33,7 +33,9 @@
     ordem: "recentes" as Ordem,
   });
 
-  let mes = $state(salvo.mes);
+  // O que a lista cobre: um mês (AAAA-MM) ou todas as datas.
+  let periodo = $state(salvo.todosMeses ? TODAS_AS_DATAS : salvo.mes);
+  const todosMeses = $derived(periodo === TODAS_AS_DATAS);
   let historico = $state<BlitzResumo[]>([]);
   let carregando = $state(false);
   let carregou = $state(false);
@@ -41,31 +43,26 @@
 
   let busca = $state(salvo.busca);
   let situacao = $state<FiltroSituacao>(salvo.situacao);
-  // Todos os meses de uma vez, em vez de um mês só.
-  let todosMeses = $state(salvo.todosMeses);
   // Da mais recente para a mais antiga, ou o contrário.
   let ordem = $state<Ordem>(salvo.ordem);
   // AAAA-MM-DD; vazio = todos os dias.
   let dia = $state(salvo.todosMeses || salvo.dia.startsWith(salvo.mes) ? salvo.dia : "");
 
   $effect(() => {
-    guardarEstado("blitzes", { mes, busca, situacao, dia, todosMeses, ordem });
+    guardarEstado("blitzes", { mes: todosMeses ? mesHoje() : periodo, busca, situacao, dia, todosMeses, ordem });
   });
 
-  // Trocar de mês limpa o dia, que pertenceria a outro mês. Com todos os meses o dia pode ser de qualquer um.
+  // Trocar de mês limpa o dia, que pertenceria a outro mês. Com todas as datas o dia pode ser de qualquer um.
   $effect(() => {
-    if (!todosMeses && dia && !dia.startsWith(mes)) dia = "";
+    if (!todosMeses && dia && !dia.startsWith(periodo)) dia = "";
   });
 
-  const primeiroDia = $derived(todosMeses ? undefined : `${mes}-01`);
+  const primeiroDia = $derived(todosMeses ? undefined : `${periodo}-01`);
   const ultimoDia = $derived.by(() => {
     if (todosMeses) return undefined;
-    const [ano, numeroMes] = mes.split("-").map(Number);
-    return `${mes}-${String(new Date(ano, numeroMes, 0).getDate()).padStart(2, "0")}`;
+    const [ano, numeroMes] = periodo.split("-").map(Number);
+    return `${periodo}-${String(new Date(ano, numeroMes, 0).getDate()).padStart(2, "0")}`;
   });
-
-  // O que a lista cobre: um mês (AAAA-MM) ou "todos".
-  const periodo = $derived(todosMeses ? "todos" : mes);
 
   const termo = $derived(normalizarTexto(busca).trim());
 
@@ -97,7 +94,7 @@
     if (ativo) carregar(alvo);
   });
 
-  // Período cuja lista está na tela. Ao mudar de mês (ou para todos os meses) a lista anterior sai e entra a tela de
+  // Período cuja lista está na tela. Ao mudar de mês (ou para todas as datas) a lista anterior sai e entra a tela de
   // carregamento, em vez de mostrar blitzes de outro período (ou "nenhuma blitz") enquanto a nova lista não chega.
   let periodoCarregado: string | null = null;
 
@@ -108,7 +105,7 @@
     }
     carregando = true;
     try {
-      const lista = await api.blitzes(alvo === "todos" ? null : alvo);
+      const lista = await api.blitzes(alvo);
       if (alvo !== periodo) return;
       historico = lista;
       periodoCarregado = alvo;
@@ -164,23 +161,13 @@
     <div>
       <h2>Blitzes</h2>
       <p>
-        {todosMeses ? "Todas as blitzes" : `Blitzes de ${formatarMes(mes)}`}, da mais {ordem === "recentes"
+        {todosMeses ? "Todas as blitzes" : `Blitzes de ${formatarMes(periodo)}`}, da mais {ordem === "recentes"
           ? "recente para a mais antiga"
           : "antiga para a mais recente"}. O registro é feito no app de campo.
       </p>
     </div>
     <div class="cabecalho-acoes">
-      <div class="seletor-periodo" class:apagado={todosMeses} inert={todosMeses}>
-        <SeletorMes bind:mes />
-      </div>
-      <button
-        type="button"
-        class="botao-secundario alternar-periodo"
-        aria-pressed={todosMeses}
-        onclick={() => (todosMeses = !todosMeses)}
-      >
-        Todos os meses
-      </button>
+      <SeletorPeriodo bind:periodo />
       <a class="botao-secundario link-campo" href="/campo/" target="_blank" rel="noopener">Abrir app de campo</a>
     </div>
   </div>
@@ -227,10 +214,10 @@
   {/if}
 
   {#if carregando && !carregou}
-    <Carregando mensagem={todosMeses ? "Carregando todas as blitzes..." : `Carregando as blitzes de ${formatarMes(mes)}...`} />
+    <Carregando mensagem={todosMeses ? "Carregando todas as blitzes..." : `Carregando as blitzes de ${formatarMes(periodo)}...`} />
   {:else if carregou && historico.length === 0}
     <p class="texto-suave distancia">
-      Nenhuma blitz registrada {todosMeses ? "ainda" : `em ${formatarMes(mes)}`}. As blitzes feitas no app de campo aparecem aqui.
+      Nenhuma blitz registrada {todosMeses ? "ainda" : `em ${formatarMes(periodo)}`}. As blitzes feitas no app de campo aparecem aqui.
     </p>
   {:else if carregou && visiveis.length === 0}
     <p class="texto-suave distancia">Nenhuma blitz encontrada com esses filtros.</p>
@@ -431,20 +418,6 @@
     gap: 10px 12px;
   }
 
-  .seletor-periodo.apagado {
-    opacity: 0.45;
-  }
-
-  .alternar-periodo {
-    min-height: 44px;
-  }
-
-  .alternar-periodo[aria-pressed="true"] {
-    background: var(--primaria);
-    border-color: var(--primaria);
-    color: var(--primaria-tinta);
-  }
-
   .link-campo {
     display: inline-flex;
     align-items: center;
@@ -457,6 +430,12 @@
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     align-items: end;
     gap: 14px;
+  }
+
+  /* Data, texto e lista têm alturas próprias no navegador: iguais, os rótulos se alinham */
+  .filtros-blitzes input,
+  .filtros-blitzes select {
+    height: 44px;
   }
 
   .campo-dia {

@@ -144,7 +144,8 @@ export const api = {
     enviarArquivo<ResultadoImportacaoColaboradores>("/api/colaboradores/importar", "arquivo", arquivo),
 
   // mes nulo = todos os meses.
-  blitzes: (mes: string | null) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes ?? "todos"}`),
+  // Um mês (AAAA-MM) ou "todos".
+  blitzes: (mes: string) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes}`),
   removerBlitz: (id: number) => requisitar<void>(`/api/blitz/${id}`, { method: "DELETE" }),
 
   pendencias: (situacao: FiltroPendencias) => requisitar<ListaPendencias>(`/api/pendencias?situacao=${situacao}`),
@@ -164,5 +165,6 @@ export const api = {
     requisitar<{ senha: string | null }>(`/api/usuarios/${id}/senha`, { method: "POST", body: JSON.stringify(opcao) }),
   excluirUsuario: (id: number) => requisitar<void>(`/api/usuarios/${id}`, { method: "DELETE" }),
 
+  // Um mês (AAAA-MM) ou "todos".
   dashboard: (mes: string) => requisitar<Dashboard>(`/api/dashboard?mes=${mes}`),
 };

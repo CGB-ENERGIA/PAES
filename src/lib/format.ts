@@ -15,6 +15,9 @@ export function formatarMes(mes: string): string {
   return new Date(`${mes}-01T00:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 }
 
+// Período das telas: um mês (AAAA-MM) ou todas as datas.
+export const TODAS_AS_DATAS = "todos";
+
 export function dataHoje(): string {
   return dataLocal(new Date());
 }

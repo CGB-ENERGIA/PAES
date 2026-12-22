@@ -142,7 +142,10 @@
 
 :root {
   /* Altura do cabeçalho fixo: usada por faixas que ficam presas logo abaixo dele. */
-  --altura-topo: 60px;
+  --altura-topo: 64px;
+  /* O topo é escuro nos dois temas, então o destaque e o realce dele também não mudam. */
+  --topo-destaque: #7ab4ea;
+  --topo-realce: rgba(255, 255, 255, 0.09);
   --fonte-texto: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --fonte-titulo: "Barlow Condensed", "Barlow", system-ui, sans-serif;
   --fonte-codigo: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
@@ -922,7 +925,7 @@ input:disabled {
 
 @media (max-width: 640px) {
   :root {
-    --altura-topo: 52px;
+    --altura-topo: 56px;
   }
 
   /* Alvos de toque de pelo menos 44 px no celular, inclusive com luva */

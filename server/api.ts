@@ -92,6 +92,11 @@ function lerMes(url: URL): string {
   return mes;
 }
 
+// ?mes=AAAA-MM, ou ?mes=todos para todas as datas (nulo).
+function lerPeriodo(url: URL): string | null {
+  return url.searchParams.get("mes") === "todos" ? null : lerMes(url);
+}
+
 // Primeiro dia do mês e primeiro dia do mês seguinte: o intervalo é [inicio, fim).
 function intervaloDoMes(mes: string): { inicio: string; fim: string } {
   const [ano, numero] = mes.split("-").map(Number);
@@ -1683,17 +1688,19 @@ function mesAnteriorA(mes: string): string {
   return numero === 1 ? `${ano - 1}-12` : `${ano}-${String(numero - 1).padStart(2, "0")}`;
 }
 
-// Prefixo e data de toda blitz até o fim do mês: a comparação com o mês anterior e a última inspeção de cada equipe.
-async function historicoDeBlitzes(mes: string): Promise<{ prefixo: string; data: string }[]> {
-  const { fim } = intervaloDoMes(mes);
-  const { data, error } = await lerTodas<{ prefixo: string; data: string }>((de, ate) =>
-    db.from("blitzes").select("prefixo, data").lt("data", fim).order("data").order("id").range(de, ate),
-  );
+// Prefixo e data de toda blitz até o fim do mês (nulo: de todas as datas), da mais antiga para a mais recente:
+// a comparação com o mês anterior e a última inspeção de cada equipe.
+async function historicoDeBlitzes(mes: string | null): Promise<{ prefixo: string; data: string }[]> {
+  const { data, error } = await lerTodas<{ prefixo: string; data: string }>((de, ate) => {
+    const consulta = db.from("blitzes").select("prefixo, data");
+    return (mes ? consulta.lt("data", intervaloDoMes(mes).fim) : consulta).order("data").order("id").range(de, ate);
+  });
   if (error) throw error;
   return data;
 }
 
-async function montarDashboard(mes: string): Promise<Dashboard> {
+// Um mês, ou todas as datas de uma vez (mes nulo).
+async function montarDashboard(mes: string | null): Promise<Dashboard> {
   const [blitzes, equipes, historico, pendencias] = await Promise.all([
     carregarBlitzes(mes),
     listarEquipes(),
@@ -1723,8 +1730,8 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
 
   // Em ordem de data: a última gravada é a mais recente.
   const ultimaDeTodas = new Map(historico.map((blitz) => [blitz.prefixo, blitz.data]));
-  const mesAnterior = mesAnteriorA(mes);
-  const doMesAnterior = historico.filter((blitz) => blitz.data.startsWith(mesAnterior));
+  const mesAnterior = mes ? mesAnteriorA(mes) : null;
+  const doMesAnterior = mesAnterior ? historico.filter((blitz) => blitz.data.startsWith(mesAnterior)) : [];
 
   const ranking: RankingEquipe[] = equipes.map((equipe) => {
     // blitzes chegam em ordem decrescente de data: a primeira é a mais recente
@@ -1783,25 +1790,28 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
 
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const limite = new Date(Date.parse(hoje) - DIAS_PENDENCIA_ANTIGA * 86_400_000).toISOString().slice(0, 10);
-  const doMes = (pendencias ?? []).filter((p) => p.data.startsWith(mes));
+  const doPeriodo = (pendencias ?? []).filter((p) => !mes || p.data.startsWith(mes));
 
   return {
     mes,
+    desde: historico[0]?.data ?? null,
     totalBlitzes: blitzes.length,
     equipesParticipantes: participantes.length,
     equipesTotais: equipes.length,
-    anterior: {
-      mes: mesAnterior,
-      blitzes: doMesAnterior.length,
-      equipes: new Set(doMesAnterior.map((blitz) => blitz.prefixo)).size,
-    },
+    anterior: mesAnterior
+      ? {
+          mes: mesAnterior,
+          blitzes: doMesAnterior.length,
+          equipes: new Set(doMesAnterior.map((blitz) => blitz.prefixo)).size,
+        }
+      : null,
     pendencias: pendencias
       ? {
           abertas: abertas.length,
           equipes: new Set(abertas.map((p) => p.prefixo)).size,
           antigas: abertas.filter((p) => p.data.slice(0, 10) < limite).length,
-          encontradasNoMes: doMes.length,
-          resolvidasDoMes: doMes.filter((p) => p.resolvidaEm !== null).length,
+          encontradas: doPeriodo.length,
+          resolvidas: doPeriodo.filter((p) => p.resolvidaEm !== null).length,
         }
       : null,
     participantes,
@@ -2116,7 +2126,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   }
 
   // A blitz é registrada só pelo app de campo (/api/campo/blitz). O painel apenas consulta e exclui.
-  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await assinarFotos(await carregarBlitzes(url.searchParams.get("mes") === "todos" ? null : lerMes(url))));
+  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await assinarFotos(await carregarBlitzes(lerPeriodo(url))));
 
   const matchBlitz = caminho.match(/^\/api\/blitz\/(\d+)$/);
   if (matchBlitz && metodo === "DELETE") return removerBlitz(Number(matchBlitz[1]));
@@ -2126,7 +2136,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   if (metodo === "POST" && caminho === "/api/pendencias/resolver") return resolverPendencia(await lerJson(req), usuario);
   if (metodo === "POST" && caminho === "/api/pendencias/importar-baixas") return importarBaixas(req, url, usuario);
 
-  if (metodo === "GET" && caminho === "/api/dashboard") return resposta(await montarDashboard(lerMes(url)));
+  if (metodo === "GET" && caminho === "/api/dashboard") return resposta(await montarDashboard(lerPeriodo(url)));
 
   throw new ErroValidacao("Rota não encontrada.", 404);
 }

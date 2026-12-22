@@ -103,7 +103,7 @@ O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC
 
 ## Aba Blitzes: período, dia e ordem
 
-A aba **Blitzes** abre no mês escolhido. O botão **Todos os meses** lista as blitz de todos os meses de uma vez (`GET /api/blitz?mes=todos`), e o seletor de mês fica apagado enquanto ele está ligado. O filtro **Dia** vale para qualquer data nesse modo, e **Ordem** alterna entre **Mais recentes primeiro** e **Mais antigas primeiro** (data e, no mesmo dia, a ordem de registro). Período, dia e ordem voltam como o usuário deixou ao recarregar a página.
+A aba **Blitzes** abre no mês escolhido. No seletor de período, **Todas as datas** lista as blitz de todos os meses de uma vez (`GET /api/blitz?mes=todos`). O filtro **Dia** vale para qualquer data nesse modo, e **Ordem** alterna entre **Mais recentes primeiro** e **Mais antigas primeiro** (data e, no mesmo dia, a ordem de registro). Período, dia e ordem voltam como o usuário deixou ao recarregar a página.
 
 ## Inspetor e fotos de evidência
 
@@ -118,6 +118,8 @@ Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracte
 - Precisa da migração `supabase/migrations/20261111100000_inspetor_fotos.sql` (colunas `blitzes.inspetor` e `blitzes.fotos` e o bucket `evidencias`). Enquanto ela não roda, a blitz nova é recusada com a instrução de rodar a migração, e o app de campo a mantém na fila.
 
 ## Dashboard
+
+O período fica no topo da página (`SeletorPeriodo.svelte`, o mesmo da aba Blitzes): um mês, com setas, ou **Todas as datas**, que na API é `?mes=todos`. Com todas as datas, os blocos "do mês" valem desde a primeira blitz, não há comparação com o mês anterior e "Sem blitz" são as equipes nunca inspecionadas.
 
 A página responde a quatro perguntas, nesta ordem, e cada bloco diz se fala **do mês** ou **de agora**:
 
@@ -174,7 +176,7 @@ O frontend é publicado como arquivos estáticos (`dist/`) e a API roda como uma
    - `SUPABASE_URL`: a URL do projeto Supabase.
    - `SUPABASE_SERVICE_ROLE_KEY`: a chave `service_role`. Marque como sensível e não use o prefixo `NEXT_PUBLIC_` nem `VITE_`, para que ela nunca chegue ao navegador.
 4. Faça o deploy. Depois, confira em `https://<seu-projeto>.vercel.app/api/auth/me`: a resposta deve ser `{"erro":"Sessão não iniciada."}` com status 401.
-5. Abra o endereço no celular, entre com seu login e instale o app na tela inicial (botão **Instalar app**).
+5. Abra o endereço no celular, entre com seu login e instale o app na tela inicial (**Instalar app**, na tela de login ou no menu da sua conta, no canto do topo).
 
 Pontos de atenção:
 - O runtime Bun da Vercel está em beta. Se o primeiro deploy falhar com erro de runtime, confira se o projeto está com o Bun habilitado nas configurações de Functions.
