@@ -16,6 +16,7 @@ import type {
   BlitzResumo,
   Dashboard,
   Equipe,
+  FotoBlitz,
   Item,
   ItemBlitz,
   ItemCatalogo,
@@ -696,6 +697,7 @@ interface LinhaItemBlitz {
   quantidade_exigida: number;
   quantidade_encontrada: number;
   quantidade_nao_conforme: number;
+  foto?: string | null;
 }
 
 async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
@@ -735,16 +737,23 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   // O banco devolve no máximo 1000 linhas por consulta e um mês passa disso (cada blitz tem dezenas de itens): lê em
   // páginas, na mesma ordem, senão as blitz mais novas chegam sem itens e aparecem como "Todos OK".
   const idsBlitz = blitzes.map((b) => b.id);
-  const { data: itens, error: erroItens } = await lerTodas<LinhaItemBlitz>((de, ate) =>
-    db
-      .from("blitz_itens")
-      .select("blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme")
-      .in("blitz_id", idsBlitz)
-      .order("blitz_id")
-      .order("item_id")
-      .range(de, ate),
-  );
-  if (erroItens) throw erroItens;
+  // Foto da troca: sem a migração a coluna não existe, e o painel mostra a blitz sem as fotos.
+  const colunasItem =
+    "blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme";
+  const lerItens = (colunas: string) =>
+    lerTodas<LinhaItemBlitz>((de, ate) =>
+      db
+        .from("blitz_itens")
+        .select(colunas)
+        .in("blitz_id", idsBlitz)
+        .order("blitz_id")
+        .order("item_id")
+        .range(de, ate),
+    );
+  let leituraItens = await lerItens(`${colunasItem}, foto`);
+  if (colunaAusente(leituraItens.error)) leituraItens = await lerItens(colunasItem);
+  if (leituraItens.error) throw leituraItens.error;
+  const itens = leituraItens.data;
 
   const itensPorBlitz = new Map<number, LinhaItemBlitz[]>();
   for (const item of itens) {
@@ -760,6 +769,7 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
     colaborador: string;
     status: "troca" | "faltante";
     quantidade?: number;
+    foto?: string | null;
   };
   const lerPessoas = (colunas: string) =>
     lerTodas<LinhaPessoaBlitz>((de, ate) =>
@@ -771,9 +781,11 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
         .order("id")
         .range(de, ate),
     );
-  // Sem a migração da quantidade a coluna não existe: lê sem ela e cada pendência vale 1 unidade.
-  let leituraPessoas = await lerPessoas("id, blitz_id, item_id, colaborador, status, quantidade");
-  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas("id, blitz_id, item_id, colaborador, status");
+  // Sem a migração da quantidade ou da foto a coluna não existe: lê sem ela (cada pendência vale 1 unidade, sem foto).
+  const colunasPessoa = "id, blitz_id, item_id, colaborador, status";
+  let leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade, foto`);
+  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade`);
+  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas(colunasPessoa);
   if (leituraPessoas.error) throw leituraPessoas.error;
   const pessoasEpi = leituraPessoas.data;
 
@@ -785,6 +797,7 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
       colaborador: linha.colaborador,
       status: linha.status,
       ...(linha.quantidade && linha.quantidade > 1 ? { quantidade: linha.quantidade } : {}),
+      ...(linha.foto ? { foto: { caminho: linha.foto } } : {}),
     });
     pessoasPorItem.set(chave, lista);
   }
@@ -802,6 +815,7 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
           encontrada: item.quantidade_encontrada,
           naoConforme: item.quantidade_nao_conforme,
           observacao: item.observacao ?? undefined,
+          ...(item.foto ? { foto: { caminho: item.foto } } : {}),
           descricao: material?.descricao ?? `Item ${item.item_id}`,
           grupo: material?.grupo ?? "EPC",
           pessoas: pessoasPorItem
@@ -931,6 +945,9 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
     throw new ErroValidacao(`Informe a quantidade encontrada de ${faltando.length} item(ns).`);
   }
 
+  // Foto de cada Troca: exigida quando o app que enviou já a pede (fotosDeTroca). App antigo, sem o campo, passa sem.
+  const exigeFotoTroca = corpo.fotosDeTroca === true;
+
   const idCliente = typeof corpo.idCliente === "string" && corpo.idCliente.trim() ? corpo.idCliente.trim() : null;
   if (idCliente && idCliente.length > 64) {
     throw new ErroValidacao("Identificador da blitz inválido.");
@@ -941,6 +958,7 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
     encontrada: item.encontrada,
     naoConforme: item.naoConforme,
     observacao: item.observacao?.trim() || undefined,
+    foto: fotoDaTroca(item.foto, exigeFotoTroca && item.naoConforme > 0, item.naoConforme > 0, item.itemId),
   }));
   const { inspetor, fotos } = validarEvidencia(corpo);
   const base = { idCliente: idCliente ?? undefined, data, processo, prefixo, tipoId, colaboradores, escopo, inspetor, fotos };
@@ -955,7 +973,7 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
   }
 
   // Totais de EPI derivados do detalhe por pessoa: encontrado = presente (OK ou Troca), defeito = Troca.
-  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo, tipoId);
+  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo, tipoId, exigeFotoTroca);
   // A quantidade é por colaborador (de 1 até o exigido por pessoa). Sem ela (app antigo no celular), vale o exigido todo.
   const itensEpi = doTipo
     .filter((item) => item.grupo === "EPI" && pessoas.some((p) => p.itemId === item.id))
@@ -969,6 +987,20 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
   return { ...base, itens: [...itensEnviados, ...itensEpi], pessoas };
 }
 
+// Foto de uma Troca: o caminho que o app de campo gerou ao enviar a foto (campo/<uuid>.jpg). Só existe para Troca;
+// quando a foto é exigida e não veio, a blitz é recusada.
+function fotoDaTroca(bruto: unknown, exigida: boolean, emTroca: boolean, itemId: number): string | undefined {
+  if (!emTroca) return undefined;
+  if (bruto === undefined || bruto === null || bruto === "") {
+    if (exigida) throw new ErroValidacao(`Tire a foto do item ${itemId} que será trocado.`);
+    return undefined;
+  }
+  if (typeof bruto !== "string" || !CAMINHO_FOTO.test(bruto)) {
+    throw new ErroValidacao(`Foto inválida para o item ${itemId}.`);
+  }
+  return bruto;
+}
+
 // Valida o EPI de cada colaborador: nome da equipe, EPI do tipo, situação válida e nenhum EPI faltando.
 function validarPessoas(
   bruto: unknown,
@@ -976,6 +1008,7 @@ function validarPessoas(
   doTipo: ItemCatalogo[],
   exigidosDoTipo: ItemCatalogo[],
   tipoId: string,
+  exigeFotoTroca: boolean,
 ): PessoaItem[] {
   if (!Array.isArray(bruto)) throw new ErroValidacao("Detalhe de EPI inválido.");
   const porId = new Map(doTipo.map((item) => [item.id, item]));
@@ -1008,7 +1041,14 @@ function validarPessoas(
       }
       quantidade = informada;
     }
-    pessoas.push(quantidade === undefined ? { colaborador, itemId, status } : { colaborador, itemId, status, quantidade });
+    const foto = fotoDaTroca(registro.foto, exigeFotoTroca && status === "troca", status === "troca", itemId);
+    pessoas.push({
+      colaborador,
+      itemId,
+      status,
+      ...(quantidade === undefined ? {} : { quantidade }),
+      ...(foto === undefined ? {} : { foto }),
+    });
   }
   const faltando = [...nomes].flatMap((nome) => [...episExigidos].filter((id) => !vistos.has(`${nome}|${id}`)));
   if (faltando.length > 0) {
@@ -1019,6 +1059,9 @@ function validarPessoas(
 
 const MENSAGEM_SEM_MIGRACAO_QUANTIDADE =
   "A quantidade de EPI por colaborador ainda não está ativa no banco. Rode a migração 20261222100000_epi_quantidade.sql no Supabase.";
+
+const MENSAGEM_SEM_MIGRACAO_FOTO_TROCA =
+  "A foto da troca ainda não está ativa no banco. Rode a migração 20261222120000_foto_troca.sql no Supabase.";
 
 const BUCKET_EVIDENCIAS = "evidencias";
 const MENSAGEM_SEM_MIGRACAO_FOTOS =
@@ -1066,15 +1109,30 @@ async function conferirFotos(fotos: string[]): Promise<void> {
 
 // Links assinados (1 hora) para o painel abrir as fotos do bucket privado.
 async function assinarFotos(blitzes: BlitzResumo[]): Promise<BlitzResumo[]> {
-  const caminhos = [...new Set(blitzes.flatMap((blitz) => blitz.fotos.map((foto) => foto.caminho)))];
-  if (caminhos.length === 0) return blitzes;
-  const { data, error } = await db.storage.from(BUCKET_EVIDENCIAS).createSignedUrls(caminhos, 3600);
+  const caminhos = new Set<string>();
+  for (const blitz of blitzes) {
+    for (const foto of blitz.fotos) caminhos.add(foto.caminho);
+    for (const item of blitz.itensNaoConformes) {
+      if (item.foto) caminhos.add(item.foto.caminho);
+      for (const pessoa of item.pessoas ?? []) if (pessoa.foto) caminhos.add(pessoa.foto.caminho);
+    }
+  }
+  if (caminhos.size === 0) return blitzes;
+  const { data, error } = await db.storage.from(BUCKET_EVIDENCIAS).createSignedUrls([...caminhos], 3600);
   // Sem os links o painel ainda mostra a blitz; só não abre as fotos.
   if (error || !data) return blitzes;
   const links = new Map(data.filter((item) => item.signedUrl && item.path).map((item) => [item.path as string, item.signedUrl]));
+  const assinada = (foto: FotoBlitz): FotoBlitz => ({ ...foto, url: links.get(foto.caminho) ?? undefined });
   return blitzes.map((blitz) => ({
     ...blitz,
-    fotos: blitz.fotos.map((foto) => ({ ...foto, url: links.get(foto.caminho) ?? undefined })),
+    fotos: blitz.fotos.map(assinada),
+    itensNaoConformes: blitz.itensNaoConformes.map((item) => ({
+      ...item,
+      ...(item.foto ? { foto: assinada(item.foto) } : {}),
+      ...(item.pessoas
+        ? { pessoas: item.pessoas.map((pessoa) => (pessoa.foto ? { ...pessoa, foto: assinada(pessoa.foto) } : pessoa)) }
+        : {}),
+    })),
   }));
 }
 
@@ -1088,6 +1146,18 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
     if (colunaAusente(sonda.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO_FOTOS, 503);
     if (sonda.error) throw sonda.error;
     await conferirFotos(blitz.fotos ?? []);
+  }
+
+  // Fotos das Trocas: confere as colunas antes de gravar e, mais abaixo, grava os caminhos depois do registro.
+  const fotosDosItens = blitz.itens.filter((item) => item.foto);
+  const fotosDasPessoas = (blitz.pessoas ?? []).filter((p) => p.foto);
+  if (fotosDosItens.length + fotosDasPessoas.length > 0) {
+    for (const tabela of ["blitz_itens", "blitz_epi_pessoas"] as const) {
+      const sonda = await db.from(tabela).select("foto").limit(1);
+      if (colunaAusente(sonda.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO_FOTO_TROCA, 503);
+      if (sonda.error) throw sonda.error;
+    }
+    await conferirFotos([...fotosDosItens, ...fotosDasPessoas].map((registro) => registro.foto!));
   }
 
   // Quantidade de EPI por colaborador (só acima de 1, que é o padrão da coluna): confere a coluna antes de gravar.
@@ -1148,6 +1218,31 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
           db
             .from("blitz_epi_pessoas")
             .update({ quantidade: p.quantidade })
+            .eq("blitz_id", id)
+            .eq("colaborador", p.colaborador)
+            .eq("item_id", p.itemId),
+        ),
+    );
+    const falha = resultados.find((resultado) => resultado.error)?.error;
+    if (falha) throw falha;
+  }
+  for (let inicio = 0; inicio < fotosDosItens.length; inicio += 10) {
+    const resultados = await Promise.all(
+      fotosDosItens
+        .slice(inicio, inicio + 10)
+        .map((item) => db.from("blitz_itens").update({ foto: item.foto }).eq("blitz_id", id).eq("item_id", item.itemId)),
+    );
+    const falha = resultados.find((resultado) => resultado.error)?.error;
+    if (falha) throw falha;
+  }
+  for (let inicio = 0; inicio < fotosDasPessoas.length; inicio += 10) {
+    const resultados = await Promise.all(
+      fotosDasPessoas
+        .slice(inicio, inicio + 10)
+        .map((p) =>
+          db
+            .from("blitz_epi_pessoas")
+            .update({ foto: p.foto })
             .eq("blitz_id", id)
             .eq("colaborador", p.colaborador)
             .eq("item_id", p.itemId),

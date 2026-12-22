@@ -106,6 +106,8 @@ export interface NovoItemBlitz {
   encontrada: number;
   naoConforme: number;
   observacao?: string;
+  // Caminho da foto do item que será trocado (campo/<uuid>.jpg), enviada antes da blitz. Só vale com Troca.
+  foto?: string;
 }
 
 // Item já gravado: a situação é derivada das quantidades.
@@ -131,6 +133,8 @@ export interface PessoaItem {
   status: SituacaoEpi;
   // Unidades em Troca ou Faltante, de 1 até o exigido por pessoa. Sem o campo, vale 1 na pendência.
   quantidade?: number;
+  // Caminho da foto do EPI que será trocado. Só vale com Troca.
+  foto?: string;
 }
 
 export interface NovaBlitz {
@@ -149,6 +153,8 @@ export interface NovaBlitz {
   catalogoVersao?: string;
   // O que esta blitz verifica. Sem o campo, vale "todos".
   escopo?: EscopoBlitz;
+  // O app que enviou pede a foto de cada Troca. Sem o campo (app antigo), a foto não é exigida.
+  fotosDeTroca?: boolean;
   // Quem fez a inspeção, e os caminhos das fotos de evidência já enviadas (POST /api/campo/foto).
   // Sem os dois campos é uma blitz antiga, de antes da exigência.
   inspetor?: string;
@@ -166,6 +172,8 @@ export interface PessoaPendente {
   colaborador: string;
   status: "troca" | "faltante";
   quantidade?: number;
+  // Foto da Troca; o link assinado só vem na listagem do painel.
+  foto?: FotoBlitz;
 }
 
 export interface BlitzResumo {
@@ -183,7 +191,7 @@ export interface BlitzResumo {
   totalItens: number;
   naoConformes: number;
   conforme: boolean;
-  itensNaoConformes: (ItemBlitz & { descricao: string; grupo: Grupo; pessoas?: PessoaPendente[] })[];
+  itensNaoConformes: (ItemBlitz & { descricao: string; grupo: Grupo; pessoas?: PessoaPendente[]; foto?: FotoBlitz })[];
 }
 
 // Controle de pendências: cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido.

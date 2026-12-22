@@ -2,7 +2,7 @@
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
   import { ROTULO_ESCOPO, blitzDoEncarregado } from "../compartilhado";
-  import type { BlitzResumo, Materiais } from "../tipos";
+  import type { BlitzResumo, FotoBlitz, Materiais } from "../tipos";
   import { formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
@@ -121,6 +121,16 @@
     return materiais.tipos.find((tipo) => tipo.id === id)?.nome ?? id;
   }
 </script>
+
+{#snippet fotoDaTroca(foto: FotoBlitz, descricao: string)}
+  {#if foto.url}
+    <a class="foto-troca" href={foto.url} target="_blank" rel="noopener" aria-label={`Abrir a foto da troca: ${descricao}`}>
+      <img src={foto.url} alt={`Foto da troca: ${descricao}`} loading="lazy" />
+    </a>
+  {:else}
+    <span class="texto-suave">Foto indisponível</span>
+  {/if}
+{/snippet}
 
 <section class="painel">
   <div class="cabecalho-painel">
@@ -271,13 +281,21 @@
                   <tbody>
                     {#each blitz.itensNaoConformes as item (item.itemId)}
                       <tr>
-                        <td class="titulo-cartao">{item.descricao}</td>
+                        <td class="titulo-cartao">
+                          {item.descricao}
+                          {#if item.foto}
+                            {@render fotoDaTroca(item.foto, item.descricao)}
+                          {/if}
+                        </td>
                         <td data-rotulo="Quem">
                           {#if item.pessoas && item.pessoas.length > 0}
                             <ul class="quem">
                               {#each item.pessoas as pessoa (pessoa.colaborador)}
                                 <li>
                                   <span>{pessoa.colaborador}</span>
+                                  {#if pessoa.foto}
+                                    {@render fotoDaTroca(pessoa.foto, `${item.descricao} de ${pessoa.colaborador}`)}
+                                  {/if}
                                   <span class="chip" class:chip-atencao={pessoa.status === "troca"} class:chip-falta={pessoa.status === "faltante"}>
                                     {pessoa.status === "troca" ? "Troca" : "Faltante"}{pessoa.quantidade ? ` ×${pessoa.quantidade}` : ""}
                                   </span>
@@ -336,6 +354,23 @@
     height: 120px;
     object-fit: cover;
     border: 1px solid var(--tinta-suave);
+    border-radius: 4px;
+  }
+
+  /* Foto do item que será trocado, ao lado do nome do material ou da pessoa */
+  .foto-troca {
+    display: block;
+    width: 56px;
+    height: 56px;
+    margin-top: 6px;
+  }
+
+  .foto-troca img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: 1px solid var(--borda);
     border-radius: 4px;
   }
 

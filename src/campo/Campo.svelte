@@ -134,6 +134,46 @@
     erroFoto = "";
   }
 
+  // Foto de cada item em Troca, pelo código do item: o inspetor fotografa o que vai ser trocado. É obrigatória.
+  let fotosTroca = $state.raw<Record<number, FotoTirada>>({});
+  let processandoFotoTroca = $state<number | null>(null);
+  let erroFotoTroca = $state<{ itemId: number; mensagem: string } | null>(null);
+
+  async function aoEscolherFotoTroca(item: ItemCampo, evento: Event) {
+    const entrada = evento.currentTarget as HTMLInputElement;
+    const arquivo = entrada.files?.[0];
+    entrada.value = "";
+    if (!arquivo) return;
+    erroFotoTroca = null;
+    processandoFotoTroca = item.id;
+    try {
+      const blob = await reduzirFoto(arquivo);
+      removerFotoTroca(item.id);
+      fotosTroca = { ...fotosTroca, [item.id]: { id: crypto.randomUUID(), blob, url: URL.createObjectURL(blob) } };
+    } catch (falha) {
+      erroFotoTroca = {
+        itemId: item.id,
+        mensagem: falha instanceof Error ? falha.message : "Não foi possível preparar a foto.",
+      };
+    } finally {
+      processandoFotoTroca = null;
+    }
+  }
+
+  function removerFotoTroca(itemId: number) {
+    const foto = fotosTroca[itemId];
+    if (!foto) return;
+    URL.revokeObjectURL(foto.url);
+    const { [itemId]: _removida, ...resto } = fotosTroca;
+    fotosTroca = resto;
+  }
+
+  function limparFotosTroca() {
+    for (const foto of Object.values(fotosTroca)) URL.revokeObjectURL(foto.url);
+    fotosTroca = {};
+    erroFotoTroca = null;
+  }
+
   const caminhoDaFoto = (id: string) => `campo/${id}.jpg`;
 
   // Envia as fotos antes da blitz. O identificador vem do celular, então reenviar a mesma foto não duplica.
@@ -189,6 +229,10 @@
   );
   const respondidos = $derived(itensDoModo.filter((item) => escolhas[item.id]).length);
   const faltam = $derived(itensDoModo.length - respondidos);
+  // Itens em Troca ainda sem a foto do item.
+  const semFotoTroca = $derived(
+    itensDoModo.filter((item) => escolhas[item.id]?.situacao === "nao_ok" && !fotosTroca[item.id]).length,
+  );
   const percentual = $derived(itensDoModo.length > 0 ? Math.round((respondidos / itensDoModo.length) * 100) : 0);
 
   function escolherModo(novo: "epi" | "epc") {
@@ -203,6 +247,7 @@
     const temResposta = Object.keys(escolhas).length > 0;
     if (temResposta && !confirm("Voltar à escolha? As respostas do checklist serão descartadas.")) return;
     escolhas = {};
+    limparFotosTroca();
     antesDaMarcacao = null;
     caixaQuantidade = null;
     modo = null;
@@ -217,6 +262,8 @@
       nomesDaBlitz.length > 0 &&
       itensDoModo.length > 0 &&
       faltam === 0 &&
+      semFotoTroca === 0 &&
+      processandoFotoTroca === null &&
       inspetorOk &&
       fotos.length >= FOTOS_MINIMO &&
       !processandoFoto,
@@ -231,6 +278,7 @@
     if (nomesDaBlitz.length === 0) lista.push(porEncarregado ? "encarregado" : "colaborador");
     if (modo === "epc" && !inspetorValido) lista.push("inspetor");
     if (tipoId && faltam > 0) lista.push(`${faltam} ${faltam === 1 ? "item" : "itens"}`);
+    if (semFotoTroca > 0) lista.push(`${semFotoTroca} ${semFotoTroca === 1 ? "foto de troca" : "fotos de troca"}`);
     if (fotos.length < FOTOS_MINIMO || processandoFoto) lista.push("foto");
     return lista;
   });
@@ -260,7 +308,14 @@
     const observacao = escolha.observacao.trim() || undefined;
     if (escolha.situacao === "ok") return { itemId: item.id, encontrada: exigida, naoConforme: 0 };
     if (escolha.situacao === "nao_ok") {
-      return { itemId: item.id, encontrada: exigida, naoConforme: escolha.quantidade, observacao };
+      const foto = fotosTroca[item.id];
+      return {
+        itemId: item.id,
+        encontrada: exigida,
+        naoConforme: escolha.quantidade,
+        observacao,
+        ...(foto ? { foto: caminhoDaFoto(foto.id) } : {}),
+      };
     }
     return { itemId: item.id, encontrada: exigida - escolha.quantidade, naoConforme: 0, observacao };
   }
@@ -279,6 +334,7 @@
       caixaQuantidade = { item, situacao, quantidade: Math.min(Math.max(anterior, 1), exigida) };
       return;
     }
+    if (situacao !== "nao_ok") removerFotoTroca(item.id);
     escolhas[item.id] = { situacao, quantidade: 1, observacao: atual?.observacao ?? "" };
   }
 
@@ -294,6 +350,7 @@
   function confirmarQuantidade() {
     if (!caixaQuantidade) return;
     const { item, situacao, quantidade } = caixaQuantidade;
+    if (situacao !== "nao_ok") removerFotoTroca(item.id);
     escolhas[item.id] = { situacao, quantidade, observacao: escolhas[item.id]?.observacao ?? "" };
     caixaQuantidade = null;
   }
@@ -331,6 +388,7 @@
   // volta tudo à escolha de EPI ou EPC.
   function limparFormulario() {
     escolhas = {};
+    limparFotosTroca();
     antesDaMarcacao = null;
     caixaQuantidade = null;
     // O nome do inspetor fica: a próxima equipe costuma ser inspecionada por quem acabou de registrar.
@@ -467,12 +525,18 @@
   async function registrar() {
     // O botão só fica ativo com tudo preenchido; o que falta aparece ao lado, na barra.
     if (!podeEnviar || !tipoId) return;
-    const fotosParaEnvio: FotoPendente[] = fotos.map((foto) => ({ id: foto.id, blob: foto.blob }));
+    // Evidência da inspeção e fotos das trocas sobem juntas (e ficam juntas na fila sem sinal); só a evidência vai em `fotos`.
+    const fotosDaEvidencia: FotoPendente[] = fotos.map((foto) => ({ id: foto.id, blob: foto.blob }));
+    const fotosDasTrocas: FotoPendente[] = itensDoModo
+      .filter((item) => escolhas[item.id]?.situacao === "nao_ok" && fotosTroca[item.id])
+      .map((item) => ({ id: fotosTroca[item.id].id, blob: fotosTroca[item.id].blob }));
+    const fotosParaEnvio = [...fotosDaEvidencia, ...fotosDasTrocas];
     const blitz: NovaBlitz = {
       idCliente: crypto.randomUUID(),
       inspetor: inspetorDaBlitz,
       // O caminho de cada foto vem do identificador gerado aqui, então vale igual enviando agora ou depois.
-      fotos: fotosParaEnvio.map((foto) => caminhoDaFoto(foto.id)),
+      fotos: fotosDaEvidencia.map((foto) => caminhoDaFoto(foto.id)),
+      fotosDeTroca: true,
       // A lista de materiais que este celular usou. Itens criados depois dela não são exigidos desta blitz.
       catalogoVersao: materiais.versao ?? undefined,
       data,
@@ -494,6 +558,7 @@
               itemId: item.id,
               status: situacao,
               ...(situacao === "ok" ? {} : { quantidade: escolha?.quantidade ?? 1 }),
+              ...(situacao === "troca" && fotosTroca[item.id] ? { foto: caminhoDaFoto(fotosTroca[item.id].id) } : {}),
             };
           })
         : [],
@@ -946,6 +1011,52 @@
                   <strong class="codigo">{escolha.quantidade}</strong> de {exigida}
                   <span class="texto-suave">· toque em {escolha.situacao === "faltante" ? "Faltante" : "Troca"} para alterar</span>
                 </p>
+              {/if}
+
+              {#if escolha?.situacao === "nao_ok"}
+                {@const foto = fotosTroca[item.id]}
+                <div class="foto-troca">
+                  {#if foto}
+                    <img src={foto.url} alt={`Foto de ${item.descricao}`} />
+                    <div class="foto-troca-texto">
+                      <span>Foto do item a trocar</span>
+                      <div class="foto-troca-acoes">
+                        <label class="botao-secundario foto-troca-refazer" class:desativado={processandoFotoTroca === item.id}>
+                          {processandoFotoTroca === item.id ? "Preparando..." : "Refazer"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            capture="environment"
+                            disabled={processandoFotoTroca !== null}
+                            onchange={(evento) => aoEscolherFotoTroca(item, evento)}
+                          />
+                        </label>
+                        <button type="button" class="botao-perigo" onclick={() => removerFotoTroca(item.id)}>Remover</button>
+                      </div>
+                    </div>
+                  {:else}
+                    <label class="foto-troca-nova" class:desativado={processandoFotoTroca === item.id}>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 8.5A1.5 1.5 0 0 1 5.5 7H8l1.2-2h5.6L16 7h2.5A1.5 1.5 0 0 1 20 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z" />
+                        <circle cx="12" cy="13" r="3.2" />
+                      </svg>
+                      <span>
+                        {processandoFotoTroca === item.id ? "Preparando foto..." : "Foto do item a trocar"}
+                        <small>Obrigatória</small>
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        disabled={processandoFotoTroca !== null}
+                        onchange={(evento) => aoEscolherFotoTroca(item, evento)}
+                      />
+                    </label>
+                  {/if}
+                  {#if erroFotoTroca?.itemId === item.id}
+                    <p class="mensagem mensagem-erro" role="alert">{erroFotoTroca.mensagem}</p>
+                  {/if}
+                </div>
               {/if}
 
               {#if escolha && escolha.situacao !== "ok" && item.grupo === "EPC"}
@@ -1578,6 +1689,98 @@
 
   .item-campo[data-estado="faltante"] {
     border-color: var(--falta);
+  }
+
+  /* Foto obrigatória do item em Troca: uma linha com o botão de tirar a foto, ou a miniatura com refazer e remover */
+  .foto-troca {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .foto-troca > img {
+    flex: none;
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+  }
+
+  .foto-troca-texto {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-weight: 500;
+  }
+
+  .foto-troca-acoes {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .foto-troca-nova,
+  .foto-troca-refazer {
+    position: relative;
+    cursor: pointer;
+  }
+
+  .foto-troca-nova {
+    display: flex;
+    flex: 1 1 100%;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 14px;
+    background: var(--superficie);
+    border: 1.5px dashed var(--atencao);
+    border-radius: var(--raio);
+    color: var(--tinta);
+    font-weight: 600;
+    transition: background-color 160ms ease;
+  }
+
+  .foto-troca-nova svg {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    color: var(--atencao-texto);
+  }
+
+  .foto-troca-nova small {
+    display: block;
+    font-weight: 400;
+    color: var(--tinta-suave);
+  }
+
+  @media (hover: hover) {
+    .foto-troca-nova:hover {
+      background: var(--atencao-suave);
+    }
+  }
+
+  .foto-troca-nova.desativado,
+  .foto-troca-refazer.desativado {
+    opacity: 0.6;
+    cursor: progress;
+  }
+
+  /* O seletor de arquivo fica escondido; o botão inteiro abre a câmera, e o teclado ainda alcança o campo. */
+  .foto-troca-nova input,
+  .foto-troca-refazer input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .foto-troca-nova:focus-within,
+  .foto-troca-refazer:focus-within {
+    outline: 3px solid var(--primaria);
+    outline-offset: 2px;
   }
 
   .item-descricao {
