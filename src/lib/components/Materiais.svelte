@@ -2,12 +2,12 @@
   import { tick } from "svelte";
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
-  import type { Grupo, ItemCatalogo, Materiais, MateriaisCatalogo } from "../tipos";
+  import type { DadosItem, Grupo, ItemCatalogo, Materiais, MateriaisCatalogo } from "../tipos";
   import { moeda, normalizarTexto, numero } from "../format";
-  import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
+  import FichaMaterial from "./FichaMaterial.svelte";
 
   interface Props {
     ativo: boolean;
@@ -15,10 +15,13 @@
 
   let { ativo }: Props = $props();
 
+  // À esquerda os tipos de equipe, à direita os materiais do escolhido. Tocar num material abre a ficha dele, que
+  // mostra em que tipos ele é usado e, para quem administra, edita tudo num lugar só.
+
   // A lista começa com a do arquivo do código e passa para a do banco assim que ela chega. Assim a tela abre na hora,
   // e também funciona sem conexão (a resposta da API fica guardada no celular e no navegador).
   const arquivo = materiaisJson as Materiais;
-  let catalogo = $state<MateriaisCatalogo>({
+  let catalogo = $state.raw<MateriaisCatalogo>({
     tipos: arquivo.tipos,
     itens: arquivo.itens.map((item) => ({ ...item, ativo: true })),
     versao: "",
@@ -26,22 +29,30 @@
   });
   let carregou = $state(false);
 
-  // Tipo, grupo e busca voltam como o usuário deixou. Um tipo que não existe mais é descartado.
+  // Além dos tipos de equipe: o catálogo inteiro e os itens desativados (só para quem administra).
+  const TODOS = "todos";
+  const DESATIVADOS = "desativados";
+
+  type FiltroGrupo = "" | Grupo;
+  type Ordem = "nome" | "preco" | "quantidade" | "tempo";
+
   const salvo = lerEstado("materiais", {
-    tipoId: "",
-    grupo: "Todos" as "Todos" | Grupo,
+    vista: "",
+    filtroGrupo: "" as FiltroGrupo,
     busca: "",
-    mostrarRemovidos: false,
+    ordem: "nome" as Ordem,
   });
 
-  // Sem tipo escolhido, nenhum material é mostrado: a tela não presume um tipo de equipe.
-  let tipoId = $state(arquivo.tipos.some((tipo) => tipo.id === salvo.tipoId) ? salvo.tipoId : "");
-  let grupo = $state<"Todos" | Grupo>(salvo.grupo);
+  // Vazio = nada escolhido: no computador abre o catálogo inteiro, no celular mostra a lista de tipos.
+  let escolhida = $state(salvo.vista);
+  let filtroGrupo = $state<FiltroGrupo>(salvo.filtroGrupo);
   let busca = $state(salvo.busca);
-  let mostrarRemovidos = $state(salvo.mostrarRemovidos);
+  let ordem = $state<Ordem>(salvo.ordem);
+  // Dentro de um tipo: os materiais que ele ainda não usa, para adicionar.
+  let adicionando = $state(false);
 
   $effect(() => {
-    guardarEstado("materiais", { tipoId, grupo, busca, mostrarRemovidos });
+    guardarEstado("materiais", { vista: escolhida, filtroGrupo, busca, ordem });
   });
 
   async function carregar() {
@@ -54,289 +65,250 @@
   }
 
   $effect(() => {
-    if (ativo) carregar();
+    if (ativo) void carregar();
   });
 
   const edicaoDisponivel = $derived(podeEditar() && catalogo.noBanco);
-  const verRemovidos = $derived(mostrarRemovidos && podeEditar());
 
-  const itens = $derived.by(() => {
-    const termo = normalizarTexto(busca.trim());
-    return catalogo.itens
-      .filter((item) => item.ativo || verRemovidos)
-      .filter((item) => (item.quantidades[tipoId] ?? 0) > 0)
-      .filter((item) => grupo === "Todos" || item.grupo === grupo)
-      .filter((item) => !termo || normalizarTexto(item.descricao).includes(termo))
-      .sort(
-        (a, b) =>
-          Number(b.ativo) - Number(a.ativo) ||
-          a.grupo.localeCompare(b.grupo) ||
-          a.descricao.localeCompare(b.descricao, "pt-BR"),
-      );
+  // ---- Textos ----
+
+  const inteiro = (valor: number) => numero.format(valor);
+  const plural = (n: number, um: string, varios: string) => `${inteiro(n)} ${n === 1 ? um : varios}`;
+  const quantidadeEm = (item: ItemCatalogo, tipoId: string) => item.quantidades[tipoId] ?? 0;
+  const tiposDe = (item: ItemCatalogo) => catalogo.tipos.filter((tipo) => quantidadeEm(item, tipo.id) > 0);
+
+  // ---- Tipos ----
+
+  const larguraDupla = matchMedia("(min-width: 1000px)");
+  let ladoALado = $state(larguraDupla.matches);
+  $effect(() => {
+    const mudou = () => (ladoALado = larguraDupla.matches);
+    larguraDupla.addEventListener("change", mudou);
+    return () => larguraDupla.removeEventListener("change", mudou);
   });
 
-  const removidosNoTipo = $derived(
-    catalogo.itens.filter((item) => !item.ativo && (item.quantidades[tipoId] ?? 0) > 0).length,
+  // Uma vista guardada que não existe mais (tipo removido, ou desativados para quem só consulta) é descartada.
+  const vistaValida = $derived(
+    escolhida === TODOS || (escolhida === DESATIVADOS && podeEditar()) || catalogo.tipos.some((tipo) => tipo.id === escolhida),
   );
+  const vista = $derived(vistaValida ? escolhida : ladoALado ? TODOS : "");
+  const tipo = $derived(catalogo.tipos.find((t) => t.id === vista) ?? null);
+  const mostrarTipos = $derived(ladoALado || vista === "");
 
-  const totais = $derived.by(() => {
-    let unidadesEpi = 0;
-    let unidadesEpc = 0;
-    let linhas = 0;
-    for (const item of itens) {
-      if (!item.ativo) continue;
-      linhas += 1;
-      const quantidade = item.quantidades[tipoId] ?? 0;
-      if (item.grupo === "EPI") unidadesEpi += quantidade;
-      else unidadesEpc += quantidade;
-    }
-    return { linhas, unidadesEpi, unidadesEpc };
-  });
+  const ativos = $derived(catalogo.itens.filter((item) => item.ativo));
+  const desativados = $derived(catalogo.itens.filter((item) => !item.ativo));
 
-  // Resumo de cada tipo, para a grade de escolha: quantos materiais EPI e EPC ele exige.
-  const resumoTipos = $derived(
-    catalogo.tipos.map((tipo) => {
-      let epi = 0;
-      let epc = 0;
-      for (const item of catalogo.itens) {
-        if (!item.ativo || (item.quantidades[tipo.id] ?? 0) <= 0) continue;
-        if (item.grupo === "EPI") epi += 1;
-        else epc += 1;
-      }
-      return { id: tipo.id, nome: tipo.nome, epi, epc };
+  const contas = $derived(
+    catalogo.tipos.map((t) => {
+      const doTipo = ativos.filter((item) => quantidadeEm(item, t.id) > 0);
+      const epi = doTipo.filter((item) => item.grupo === "EPI").length;
+      return { ...t, epi, epc: doTipo.length - epi };
     }),
   );
 
-  const nomeTipoAtual = $derived(catalogo.tipos.find((tipo) => tipo.id === tipoId)?.nome ?? "");
+  let rolagemDosTipos = 0;
+  let tituloLista: HTMLElement | undefined = $state();
+  let painelLista: HTMLElement | undefined = $state();
 
-  function tempoUtil(meses: number): string {
-    return `${meses} ${meses === 1 ? "mês" : "meses"}`;
-  }
-
-  // ---------- Edição ----------
-  type Modo = { tipo: "novo" } | { tipo: "editar"; item: ItemCatalogo };
-
-  let modo = $state<Modo | null>(null);
-  let salvando = $state(false);
-  let formulario: HTMLElement | undefined = $state();
-
-  let formGrupo = $state<Grupo>("EPC");
-  let formDescricao = $state("");
-  let formTempoUtil = $state<number | null>(12);
-  let formPreco = $state<number | null>(0);
-  let formQuantidades = $state<Record<string, number | null>>({});
-
-  async function abrir(novoModo: Modo) {
-    modo = novoModo;
-    if (novoModo.tipo === "editar") {
-      const item = novoModo.item;
-      formGrupo = item.grupo;
-      formDescricao = item.descricao;
-      formTempoUtil = item.tempoUtil;
-      formPreco = item.preco;
-      formQuantidades = { ...item.quantidades };
-    } else {
-      formGrupo = grupo === "EPI" ? "EPI" : "EPC";
-      formDescricao = "";
-      formTempoUtil = 12;
-      formPreco = 0;
-      // O tipo que está aberto já vem com 1 unidade, que é o caso mais comum.
-      formQuantidades = Object.fromEntries(catalogo.tipos.map((tipo) => [tipo.id, tipo.id === tipoId ? 1 : 0]));
-    }
+  async function abrirVista(nova: string) {
+    if (!ladoALado) rolagemDosTipos = window.scrollY;
+    escolhida = nova;
+    adicionando = false;
     await tick();
-    formulario?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    tituloLista?.focus({ preventScroll: true });
+    if (!ladoALado) window.scrollTo(0, 0);
+    // No computador só rola se o começo da lista tiver ficado escondido atrás do cabeçalho.
+    else if (painelLista && painelLista.getBoundingClientRect().top < 64) painelLista.scrollIntoView();
   }
 
-  function fechar() {
-    modo = null;
+  async function voltarParaTipos() {
+    escolhida = "";
+    adicionando = false;
+    await tick();
+    window.scrollTo(0, rolagemDosTipos);
   }
 
-  async function salvar(evento: SubmitEvent) {
-    evento.preventDefault();
-    if (!modo || salvando) return;
-    salvando = true;
-    const dados = {
-      grupo: formGrupo,
-      descricao: formDescricao,
-      tempoUtil: formTempoUtil ?? 0,
-      preco: formPreco ?? 0,
-      quantidades: Object.fromEntries(catalogo.tipos.map((tipo) => [tipo.id, formQuantidades[tipo.id] ?? 0])),
-    };
-    try {
-      if (modo.tipo === "novo") {
-        const criado = await api.criarItem(dados);
-        mostrarAviso("ok", `Item ${criado.id} criado.`);
-      } else {
-        await api.atualizarItem(modo.item.id, dados);
-        mostrarAviso("ok", "Item atualizado.");
-      }
-      fechar();
-      await carregar();
-    } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível salvar o item.");
-    } finally {
-      salvando = false;
-    }
-  }
+  // ---- Lista ----
 
-  // Duas formas de tirar um item da lista:
-  //  - Retirar: só do tipo que está aberto. O item sai da lista dele e do app de campo desse tipo; os outros tipos
-  //    continuam com ele.
-  //  - Desativar: de todos os tipos de uma vez. O item continua no histórico e nas pendências e pode ser reativado.
-  async function retirar(item: ItemCatalogo) {
-    const outrosTipos = catalogo.tipos.filter((tipo) => tipo.id !== tipoId && (item.quantidades[tipo.id] ?? 0) > 0);
-    if (outrosTipos.length === 0) {
-      mostrarAviso("info", `"${item.descricao}" só existe no tipo ${nomeTipoAtual}. Para tirá-lo, use Desativar.`, 7000);
-      return;
-    }
-    const nomes = outrosTipos.map((tipo) => tipo.nome).join(", ");
-    if (
-      !confirm(
-        `Retirar "${item.descricao}" do tipo ${nomeTipoAtual}? Ele sai da lista deste tipo e do app de campo, mas continua nos outros tipos (${nomes}) e no histórico.`,
-      )
-    ) {
-      return;
-    }
-    try {
-      await api.atualizarItem(item.id, {
-        grupo: item.grupo,
-        descricao: item.descricao,
-        tempoUtil: item.tempoUtil,
-        preco: item.preco,
-        quantidades: Object.fromEntries(
-          catalogo.tipos.map((tipo) => [tipo.id, tipo.id === tipoId ? 0 : (item.quantidades[tipo.id] ?? 0)]),
-        ),
-      });
-      mostrarAviso(
-        "ok",
-        `Item retirado do tipo ${nomeTipoAtual}. Para voltar, edite o item em outro tipo e informe a quantidade deste.`,
-        9000,
-      );
-      await carregar();
-    } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível retirar o item.");
-    }
-  }
+  const palavras = $derived(normalizarTexto(busca).split(/\s+/).filter(Boolean));
+  const combina = (item: ItemCatalogo) => {
+    const texto = normalizarTexto(item.descricao);
+    return palavras.every((palavra) => texto.includes(palavra));
+  };
 
-  async function desativar(item: ItemCatalogo) {
-    if (
-      !confirm(
-        `Desativar "${item.descricao}" em TODOS os tipos de equipe? Ele sai das listas e das próximas blitz de todos os tipos, mas continua no histórico e nas pendências. Dá para reativar depois, em "Mostrar itens desativados".`,
-      )
-    ) {
-      return;
-    }
-    try {
-      await api.removerItem(item.id);
-      mostrarAviso("ok", "Item desativado em todos os tipos.");
-      await carregar();
-    } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível desativar o item.");
-    }
-  }
-
-  async function reativar(item: ItemCatalogo) {
-    try {
-      await api.restaurarItem(item.id);
-      mostrarAviso("ok", "Item reativado.");
-      await carregar();
-    } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível reativar o item.");
-    }
-  }
-
-  // ---------- Itens desativados ----------
-  // Visão só dos desativados, de todos os tipos. Ao escolher um item, marcam-se os grupos em que ele deve ficar e
-  // "Ativar" o reativa só neles: nos grupos desmarcados a quantidade vai a zero.
-  let verDesativados = $state(false);
-  let buscaDesativados = $state("");
-  let itemEmAtivacao = $state<ItemCatalogo | null>(null);
-  let tiposMarcados = $state<string[]>([]);
-  let ativando = $state(false);
-  let painelAtivacao: HTMLElement | undefined = $state();
-
-  const desativados = $derived(catalogo.itens.filter((item) => !item.ativo));
-
-  const desativadosVisiveis = $derived.by(() => {
-    const termo = normalizarTexto(buscaDesativados.trim());
-    return desativados
-      .filter((item) => !termo || normalizarTexto(item.descricao).includes(termo))
-      .sort((a, b) => a.grupo.localeCompare(b.grupo) || a.descricao.localeCompare(b.descricao, "pt-BR"));
+  // Tudo o que a vista aberta tem, antes da busca e do filtro de grupo.
+  const daVista = $derived.by(() => {
+    if (vista === DESATIVADOS) return desativados;
+    if (!tipo) return ativos;
+    const id = tipo.id;
+    return ativos.filter((item) => quantidadeEm(item, id) > 0 !== adicionando);
   });
 
-  const tiposDoItem = (item: ItemCatalogo) => catalogo.tipos.filter((tipo) => (item.quantidades[tipo.id] ?? 0) > 0);
+  const encontrados = $derived(daVista.filter(combina));
+  const contarGrupo = (g: FiltroGrupo) => (g ? encontrados.filter((item) => item.grupo === g).length : encontrados.length);
 
-  function alternarDesativados() {
-    verDesativados = !verDesativados;
-    itemEmAtivacao = null;
+  const blocos = $derived.by(() => {
+    const porNome = (a: ItemCatalogo, b: ItemCatalogo) => a.descricao.localeCompare(b.descricao, "pt-BR");
+    const quanto = (item: ItemCatalogo) => (tipo && !adicionando ? quantidadeEm(item, tipo.id) : tiposDe(item).length);
+    const comparar: Record<Ordem, (a: ItemCatalogo, b: ItemCatalogo) => number> = {
+      nome: porNome,
+      preco: (a, b) => b.preco - a.preco || porNome(a, b),
+      quantidade: (a, b) => quanto(b) - quanto(a) || porNome(a, b),
+      tempo: (a, b) => a.tempoUtil - b.tempoUtil || porNome(a, b),
+    };
+    return (["EPI", "EPC"] as const)
+      .filter((g) => !filtroGrupo || filtroGrupo === g)
+      .map((g) => ({ grupo: g, itens: encontrados.filter((item) => item.grupo === g).sort(comparar[ordem]) }))
+      .filter((bloco) => bloco.itens.length > 0);
+  });
+
+  const total = $derived(blocos.reduce((soma, bloco) => soma + bloco.itens.length, 0));
+
+  // Quanto custa equipar, pelo preço do catálogo: o EPI é por colaborador e o EPC, por equipe.
+  const custo = $derived.by(() => {
+    if (!tipo) return null;
+    const id = tipo.id;
+    const soma = (g: Grupo) =>
+      ativos.reduce((valor, item) => valor + (item.grupo === g ? item.preco * quantidadeEm(item, id) : 0), 0);
+    return { epi: soma("EPI"), epc: soma("EPC") };
+  });
+
+  // A busca não achou neste tipo, mas o material existe no catálogo.
+  const emOutros = $derived(tipo && total === 0 && palavras.length > 0 ? ativos.filter(combina).length : 0);
+
+  const titulo = $derived(tipo ? tipo.nome : vista === DESATIVADOS ? "Desativados" : "Todos os materiais");
+
+  // ---- Ficha e edição ----
+
+  let ficha = $state.raw<{ item: ItemCatalogo | null } | null>(null);
+
+  // A última alteração pode ser desfeita por 15 segundos.
+  let ultimaAcao = $state.raw<{ texto: string; desfazer: () => Promise<void> } | null>(null);
+  let relogio: ReturnType<typeof setTimeout> | undefined;
+  let ocupado = $state(false);
+
+  function avisarComDesfazer(texto: string, desfazer: () => Promise<void>) {
+    clearTimeout(relogio);
+    ultimaAcao = { texto, desfazer };
+    relogio = setTimeout(() => (ultimaAcao = null), 15_000);
   }
 
-  async function escolherGrupos(item: ItemCatalogo) {
-    itemEmAtivacao = item;
-    // Parte dos grupos em que o item estava; dá para marcar outros ou desmarcar.
-    tiposMarcados = tiposDoItem(item).map((tipo) => tipo.id);
-    await tick();
-    painelAtivacao?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  function trocarNaLista(novo: ItemCatalogo) {
+    const existe = catalogo.itens.some((item) => item.id === novo.id);
+    catalogo = {
+      ...catalogo,
+      itens: existe ? catalogo.itens.map((item) => (item.id === novo.id ? novo : item)) : [...catalogo.itens, novo],
+    };
   }
 
-  function alternarTipo(id: string) {
-    tiposMarcados = tiposMarcados.includes(id) ? tiposMarcados.filter((marcado) => marcado !== id) : [...tiposMarcados, id];
+  // Todos os campos do item, com os 12 tipos: é o que a API espera a cada gravação.
+  const dadosDe = (item: ItemCatalogo, quantidades: Record<string, number> = {}): DadosItem => ({
+    grupo: item.grupo,
+    descricao: item.descricao,
+    tempoUtil: item.tempoUtil,
+    preco: item.preco,
+    quantidades: Object.fromEntries(catalogo.tipos.map((t) => [t.id, quantidades[t.id] ?? quantidadeEm(item, t.id)])),
+  });
+
+  // Volta o item ao que era antes da alteração.
+  const voltarPara = (item: ItemCatalogo) => async () => {
+    trocarNaLista(await api.atualizarItem(item.id, { ...dadosDe(item), ativo: item.ativo }));
+  };
+
+  async function salvarFicha(dados: DadosItem) {
+    const item = ficha?.item ?? null;
+    if (item) {
+      trocarNaLista(await api.atualizarItem(item.id, dados));
+      const texto = `"${dados.descricao}" ${item.ativo ? "salvo" : "reativado"}`;
+      // A API não grava um item sem nenhum tipo, então não dá para voltar a esse ponto.
+      if (tiposDe(item).length > 0) avisarComDesfazer(texto, voltarPara(item));
+      else mostrarAviso("ok", `${texto}.`);
+    } else {
+      trocarNaLista(await api.criarItem(dados));
+      mostrarAviso("ok", `"${dados.descricao}" criado.`);
+    }
+    ficha = null;
   }
 
-  async function ativarNosGrupos() {
-    const item = itemEmAtivacao;
-    if (!item || ativando || tiposMarcados.length === 0) return;
-    ativando = true;
+  // Sai só do tipo aberto; os outros continuam com ele.
+  async function retirarDoTipo() {
+    const item = ficha?.item;
+    if (!item || !tipo) return;
+    trocarNaLista(await api.atualizarItem(item.id, dadosDe(item, { [tipo.id]: 0 })));
+    avisarComDesfazer(`"${item.descricao}" saiu de ${tipo.nome}`, voltarPara(item));
+    ficha = null;
+  }
+
+  // Sai das listas e das próximas blitz de todos os tipos, e continua no histórico e nas pendências.
+  async function desativar() {
+    const item = ficha?.item;
+    if (!item) return;
+    trocarNaLista(await api.removerItem(item.id));
+    avisarComDesfazer(`"${item.descricao}" desativado em todos os tipos`, async () => trocarNaLista(await api.restaurarItem(item.id)));
+    ficha = null;
+  }
+
+  async function executar(acao: () => Promise<void>) {
+    if (ocupado) return;
+    ocupado = true;
     try {
-      // Um pedido só: reativa o item e ajusta os grupos juntos. Nos marcados mantém a quantidade que ele tinha
-      // (1 se não tinha); nos desmarcados fica 0.
-      await api.atualizarItem(item.id, {
-        grupo: item.grupo,
-        descricao: item.descricao,
-        tempoUtil: item.tempoUtil,
-        preco: item.preco,
-        quantidades: Object.fromEntries(
-          catalogo.tipos.map((tipo) => [
-            tipo.id,
-            tiposMarcados.includes(tipo.id) ? Math.max(1, item.quantidades[tipo.id] ?? 0) : 0,
-          ]),
-        ),
-        ativo: true,
-      });
-      const nomes = catalogo.tipos
-        .filter((tipo) => tiposMarcados.includes(tipo.id))
-        .map((tipo) => tipo.nome)
-        .join(", ");
-      mostrarAviso("ok", `"${item.descricao}" ativado em: ${nomes}.`, 8000);
-      itemEmAtivacao = null;
-      await carregar();
+      await acao();
     } catch (falha) {
-      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível ativar o item.");
+      mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível salvar o material.");
     } finally {
-      ativando = false;
+      ocupado = false;
     }
   }
+
+  const adicionar = (item: ItemCatalogo) =>
+    executar(async () => {
+      if (!tipo) return;
+      trocarNaLista(await api.atualizarItem(item.id, dadosDe(item, { [tipo.id]: 1 })));
+      avisarComDesfazer(`"${item.descricao}" entrou em ${tipo.nome}, com 1 unidade`, voltarPara(item));
+    });
+
+  const desfazer = () =>
+    executar(async () => {
+      const acao = ultimaAcao;
+      if (!acao) return;
+      await acao.desfazer();
+      clearTimeout(relogio);
+      ultimaAcao = null;
+      mostrarAviso("ok", "Alteração desfeita.");
+    });
 </script>
 
-<section class="painel">
-  <div class="cabecalho-painel">
-    <div>
-      <h2>Materiais de segurança</h2>
-      <p>EPI e EPC exigidos por tipo de equipe, com a quantidade de cada material.</p>
-    </div>
-    {#if podeEditar()}
-      <div class="cabecalho-acoes">
-        {#if desativados.length > 0 || verDesativados}
-          <button type="button" class="botao-secundario" onclick={alternarDesativados}>
-            {verDesativados ? "Voltar aos materiais" : `Itens desativados (${numero.format(desativados.length)})`}
-          </button>
-        {/if}
-        <button type="button" class="botao" onclick={() => abrir({ tipo: "novo" })} disabled={!edicaoDisponivel || modo?.tipo === "novo"}>
-          Novo item
-        </button>
+{#snippet seta(direcao: "avancar" | "voltar")}
+  <svg class="icone" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d={direcao === "avancar" ? "M7.5 4.5 13 10l-5.5 5.5" : "M12.5 4.5 7 10l5.5 5.5"} />
+  </svg>
+{/snippet}
+
+{#snippet opcaoDeVista(id: string, nome: string, detalhe: string)}
+  <li>
+    <button type="button" class="opcao" aria-current={ladoALado && vista === id ? "true" : undefined} onclick={() => abrirVista(id)}>
+      <span class="opcao-nome">{nome}</span>
+      <span class="opcao-conta">{detalhe}</span>
+      <span class="opcao-seta">{@render seta("avancar")}</span>
+    </button>
+  </li>
+{/snippet}
+
+<section class="materiais">
+  {#if mostrarTipos}
+    <header class="topo-pagina">
+      <div>
+        <h2>Materiais</h2>
+        <p>
+          <strong>{plural(ativos.length, "material", "materiais")}</strong> de segurança, com o que cada um dos
+          {inteiro(catalogo.tipos.length)} tipos de equipe precisa ter
+        </p>
       </div>
-    {/if}
-  </div>
+      {#if podeEditar()}
+        <button type="button" class="botao" disabled={!edicaoDisponivel} onclick={() => (ficha = { item: null })}>Novo material</button>
+      {/if}
+    </header>
+  {/if}
 
   {#if podeEditar() && carregou && !catalogo.noBanco}
     <p class="mensagem mensagem-erro" role="alert">
@@ -345,533 +317,619 @@
     </p>
   {/if}
 
-  {#if modo}
-    <form class="formulario-item painel-interno" bind:this={formulario} onsubmit={salvar} novalidate>
-      <h3>{modo.tipo === "novo" ? "Novo item" : `Editar item ${modo.item.id}`}</h3>
-
-      <div class="campos-item">
-        <label class="rotulo">
-          Grupo
-          <select bind:value={formGrupo}>
-            <option value="EPI">EPI</option>
-            <option value="EPC">EPC</option>
-          </select>
-        </label>
-        <label class="rotulo campo-descricao">
-          Descrição
-          <input bind:value={formDescricao} maxlength="200" autocomplete="off" required />
-        </label>
-        <label class="rotulo">
-          Tempo útil (meses)
-          <input type="number" min="0" max="600" step="1" bind:value={formTempoUtil} />
-        </label>
-        <label class="rotulo">
-          Preço homologado (R$)
-          <input type="number" min="0" max="1000000" step="0.01" bind:value={formPreco} />
-        </label>
-      </div>
-
-      <fieldset class="quantidades">
-        <legend>Quantidade exigida por tipo de equipe</legend>
-        <p class="texto-suave">Deixe 0 nos tipos que não exigem este item. Ele entra na blitz só dos tipos com 1 ou mais.</p>
-        <div class="grade-quantidades">
-          {#each catalogo.tipos as tipo (tipo.id)}
-            <label class="rotulo quantidade-tipo" class:com-valor={(formQuantidades[tipo.id] ?? 0) > 0}>
-              {tipo.nome}
-              <input type="number" min="0" max="999" step="1" bind:value={formQuantidades[tipo.id]} />
-            </label>
+  <div class="paineis">
+    {#if mostrarTipos}
+      <nav class="tipos cartao" aria-label="Tipos de equipe">
+        <ul>
+          {@render opcaoDeVista(TODOS, "Todos os materiais", inteiro(ativos.length))}
+        </ul>
+        <h3>Por tipo de equipe</h3>
+        <ul>
+          {#each contas as t (t.id)}
+            {@render opcaoDeVista(t.id, t.nome, `${inteiro(t.epi)} EPI, ${inteiro(t.epc)} EPC`)}
           {/each}
-        </div>
-      </fieldset>
+        </ul>
+        {#if podeEditar() && desativados.length > 0}
+          <ul class="fora">
+            {@render opcaoDeVista(DESATIVADOS, "Desativados", inteiro(desativados.length))}
+          </ul>
+        {/if}
+      </nav>
+    {/if}
 
-      <div class="acoes-formulario">
-        <button type="button" class="botao-secundario" onclick={fechar}>Cancelar</button>
-        <button type="submit" class="botao" disabled={salvando}>
-          {salvando ? "Salvando..." : modo.tipo === "novo" ? "Criar item" : "Salvar"}
-        </button>
-      </div>
-    </form>
-  {/if}
+    {#if vista !== ""}
+      <section class="lista cartao" bind:this={painelLista} aria-labelledby="titulo-materiais-lista">
+        {#if !ladoALado}
+          <button type="button" class="botao-texto voltar" onclick={voltarParaTipos}>{@render seta("voltar")} Tipos de equipe</button>
+        {/if}
 
-  {#if verDesativados && podeEditar()}
-    <div class="desativados distancia">
-      <h3>Itens desativados ({numero.format(desativados.length)})</h3>
-      <p class="texto-suave">
-        Escolha um item e marque os grupos de equipe em que ele deve ficar. Ao ativar, ele passa a aparecer só nesses
-        grupos, na lista e no app de campo.
-      </p>
-
-      {#if itemEmAtivacao}
-        <div class="painel-interno ativacao" bind:this={painelAtivacao}>
-          <h3>{itemEmAtivacao.descricao}</h3>
-          <p class="texto-suave">
-            Marque os grupos em que este item deve ficar ativo. Nos grupos desmarcados ele não aparece.
-          </p>
-          <div class="grade-grupos-ativar">
-            {#each catalogo.tipos as tipo (tipo.id)}
-              {@const quantidade = itemEmAtivacao.quantidades[tipo.id] ?? 0}
-              <label class="opcao-grupo" class:marcado={tiposMarcados.includes(tipo.id)}>
-                <input type="checkbox" checked={tiposMarcados.includes(tipo.id)} onchange={() => alternarTipo(tipo.id)} />
-                <span>{tipo.nome}</span>
-                {#if quantidade > 0}
-                  <span class="texto-suave">{numero.format(quantidade)} un.</span>
+        <header class="lista-topo">
+          <div>
+            <h3 id="titulo-materiais-lista" bind:this={tituloLista} tabindex="-1">{titulo}</h3>
+            {#if custo}
+              <dl>
+                {#if custo.epi > 0}
+                  <div>
+                    <dt>EPI de cada colaborador</dt>
+                    <dd>{moeda.format(custo.epi)}</dd>
+                  </div>
                 {/if}
-              </label>
-            {/each}
-          </div>
-          <div class="acoes-formulario">
-            <button type="button" class="botao-secundario" onclick={() => (itemEmAtivacao = null)}>Cancelar</button>
-            <button
-              type="button"
-              class="botao"
-              onclick={ativarNosGrupos}
-              disabled={ativando || tiposMarcados.length === 0 || !edicaoDisponivel}
-            >
-              {ativando ? "Ativando..." : tiposMarcados.length === 0 ? "Marque ao menos um grupo" : `Ativar em ${tiposMarcados.length} grupo(s)`}
-            </button>
-          </div>
-        </div>
-      {/if}
-
-      <label class="rotulo">
-        Buscar item desativado
-        <input type="search" bind:value={buscaDesativados} placeholder="Ex.: luva, capacete" />
-      </label>
-
-      <div class="tabela-wrap distancia">
-        <table class="tabela tabela-responsiva">
-          <thead>
-            <tr>
-              <th>Grupo</th>
-              <th>Descrição</th>
-              <th>Estava em</th>
-              <th class="numerico">Preço homologado</th>
-              <th class="numerico">Ações</th>
-            </tr>
-          </thead>
-          <tbody use:cascata={`${buscaDesativados}|${desativadosVisiveis.length}`}>
-            {#each desativadosVisiveis as item (item.id)}
-              <tr class:selecionado={itemEmAtivacao?.id === item.id}>
-                <td data-rotulo="Grupo">
-                  <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>
-                    {item.grupo}
-                  </span>
-                </td>
-                <td class="titulo-cartao">
-                  <button type="button" class="item-desativado" onclick={() => escolherGrupos(item)}>{item.descricao}</button>
-                </td>
-                <td data-rotulo="Estava em">
-                  <span class="chips-tipos">
-                    {#each tiposDoItem(item) as tipo (tipo.id)}
-                      <span class="chip">{tipo.nome}</span>
-                    {:else}
-                      <span class="texto-suave">Nenhum grupo</span>
-                    {/each}
-                  </span>
-                </td>
-                <td data-rotulo="Preço" class="numerico codigo">{moeda.format(item.preco)}</td>
-                <td class="numerico sem-rotulo">
-                  <button type="button" class="botao-secundario" onclick={() => escolherGrupos(item)} disabled={!edicaoDisponivel}>
-                    Escolher grupos
-                  </button>
-                </td>
-              </tr>
+                {#if custo.epc > 0}
+                  <div>
+                    <dt>EPC da equipe</dt>
+                    <dd>{moeda.format(custo.epc)}</dd>
+                  </div>
+                {/if}
+              </dl>
             {:else}
-              <tr>
-                <td colspan="5" class="texto-suave sem-rotulo">
-                  {desativados.length === 0 ? "Nenhum item desativado." : "Nenhum item desativado encontrado com essa busca."}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  {:else}
-  <div class="filtros">
-    <label class="rotulo">
-      Tipo de equipe
-      <select bind:value={tipoId}>
-        <option value="" disabled>Selecione o tipo</option>
-        {#each catalogo.tipos as tipo (tipo.id)}
-          <option value={tipo.id}>{tipo.nome}</option>
-        {/each}
-      </select>
-    </label>
-
-    <label class="rotulo">
-      Grupo
-      <select bind:value={grupo} disabled={!tipoId}>
-        <option value="Todos">Todos</option>
-        <option value="EPI">EPI</option>
-        <option value="EPC">EPC</option>
-      </select>
-    </label>
-
-    <label class="rotulo">
-      Buscar material
-      <input type="search" bind:value={busca} disabled={!tipoId} placeholder="Ex.: luva, capacete" />
-    </label>
-  </div>
-
-  {#if tipoId}
-  <div class="grade-kpi distancia">
-    <div class="kpi etiqueta">
-      <span class="kpi-rotulo">Materiais · {nomeTipoAtual}</span>
-      <div class="kpi-valor">{numero.format(totais.linhas)}</div>
-    </div>
-    <div class="kpi etiqueta">
-      <span class="kpi-rotulo">Unidades EPI</span>
-      <div class="kpi-valor">{numero.format(totais.unidadesEpi)}</div>
-    </div>
-    <div class="kpi etiqueta">
-      <span class="kpi-rotulo">Unidades EPC</span>
-      <div class="kpi-valor">{numero.format(totais.unidadesEpc)}</div>
-    </div>
-  </div>
-
-  {#if podeEditar() && removidosNoTipo > 0}
-    <label class="opcao-removidos distancia">
-      <input type="checkbox" bind:checked={mostrarRemovidos} />
-      Mostrar itens desativados deste tipo ({removidosNoTipo})
-    </label>
-  {/if}
-
-  <div class="tabela-wrap distancia">
-    <table class="tabela tabela-responsiva">
-      <thead>
-        <tr>
-          <th>Grupo</th>
-          <th>Descrição</th>
-          <th class="numerico">Qtd. exigida</th>
-          <th class="numerico">Tempo útil</th>
-          <th class="numerico">Preço homologado</th>
-          {#if podeEditar()}
-            <th class="numerico">Ações</th>
-          {/if}
-        </tr>
-      </thead>
-      <tbody use:cascata={`${tipoId}|${grupo}|${busca}|${verRemovidos}|${itens.length}`}>
-        {#each itens as item (item.id)}
-          <tr class:removido={!item.ativo}>
-            <td data-rotulo="Grupo">
-              <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>
-                {item.grupo}
-              </span>
-            </td>
-            <td class="titulo-cartao">
-              {item.descricao}
-              {#if !item.ativo}
-                <span class="chip">Desativado</span>
-              {/if}
-            </td>
-            <td data-rotulo="Qtd. exigida" class="numerico"><span class="quantidade">{numero.format(item.quantidades[tipoId] ?? 0)}</span></td>
-            <td data-rotulo="Tempo útil" class="numerico">{tempoUtil(item.tempoUtil)}</td>
-            <td data-rotulo="Preço" class="numerico codigo">{moeda.format(item.preco)}</td>
-            {#if podeEditar()}
-              <td class="numerico sem-rotulo">
-                <div class="acoes-linha">
-                  {#if item.ativo}
-                    <button type="button" class="botao-secundario" onclick={() => abrir({ tipo: "editar", item })} disabled={!edicaoDisponivel}>Editar</button>
-                    <button
-                      type="button"
-                      class="botao-secundario"
-                      title="Tira o item só da lista do tipo {nomeTipoAtual}; os outros tipos continuam com ele"
-                      onclick={() => retirar(item)}
-                      disabled={!edicaoDisponivel}>Retirar</button
-                    >
-                    <button
-                      type="button"
-                      class="botao-perigo"
-                      title="Desativa o item em todos os tipos de equipe"
-                      onclick={() => desativar(item)}
-                      disabled={!edicaoDisponivel}>Desativar</button
-                    >
-                  {:else}
-                    <button
-                      type="button"
-                      class="botao-secundario"
-                      title="Volta a ativar o item em todos os tipos em que ele existe"
-                      onclick={() => reativar(item)}
-                      disabled={!edicaoDisponivel}>Reativar</button
-                    >
-                  {/if}
-                </div>
-              </td>
+              <p>
+                {vista === DESATIVADOS
+                  ? "Fora das listas e do app de campo. Abra um para reativar."
+                  : "O catálogo inteiro. Abra um material para ver que tipos de equipe usam."}
+              </p>
             {/if}
-          </tr>
-        {:else}
-          <tr>
-            <td colspan={podeEditar() ? 6 : 5} class="texto-suave sem-rotulo">Nenhum material encontrado com os filtros atuais.</td>
-          </tr>
+          </div>
+          {#if tipo && edicaoDisponivel}
+            <button type="button" class="botao-secundario" onclick={() => (adicionando = !adicionando)}>
+              {adicionando ? "Concluir" : "Adicionar materiais"}
+            </button>
+          {/if}
+        </header>
+
+        <div class="ferramentas" role="search">
+          <input type="search" bind:value={busca} placeholder={adicionando ? "Buscar o que adicionar" : "Buscar material"} aria-label="Buscar material" />
+          <div class="alternador" role="group" aria-label="Grupo">
+            {#each [["", "Todos"], ["EPI", "EPI"], ["EPC", "EPC"]] as const as [valor, rotulo] (valor)}
+              <button type="button" aria-pressed={filtroGrupo === valor} onclick={() => (filtroGrupo = valor)}>
+                {rotulo} <span class="conta">{inteiro(contarGrupo(valor))}</span>
+              </button>
+            {/each}
+          </div>
+          <select bind:value={ordem} aria-label="Ordem">
+            <option value="nome">Nome (A a Z)</option>
+            <option value="preco">Maior preço</option>
+            <option value="quantidade">{tipo && !adicionando ? "Maior quantidade" : "Mais tipos usam"}</option>
+            <option value="tempo">Menor tempo útil</option>
+          </select>
+        </div>
+
+        {#if adicionando && tipo}
+          <p class="nota">O que {tipo.nome} ainda não usa. Cada material entra com 1 unidade e já vale para as próximas blitzes.</p>
+        {/if}
+
+        {#if total === 0}
+          <div class="vazio">
+            <p>
+              {#if palavras.length > 0}
+                Nenhum material com "{busca.trim()}"{filtroGrupo ? ` em ${filtroGrupo}` : ""}{tipo ? (adicionando ? " para adicionar" : ` em ${tipo.nome}`) : ""}.
+              {:else if adicionando}
+                {tipo?.nome} já usa todos os materiais{filtroGrupo ? ` de ${filtroGrupo}` : ""}.
+              {:else}
+                Nenhum material aqui{filtroGrupo ? ` em ${filtroGrupo}` : ""}.
+              {/if}
+            </p>
+            {#if emOutros > 0 && !adicionando}
+              <button type="button" class="botao-secundario" onclick={() => ((filtroGrupo = ""), abrirVista(TODOS))}>
+                Ver {plural(emOutros, "resultado", "resultados")} no catálogo inteiro
+              </button>
+            {/if}
+            {#if palavras.length > 0 || filtroGrupo}
+              <button type="button" class="botao-texto" onclick={() => ((busca = ""), (filtroGrupo = ""))}>Limpar busca</button>
+            {/if}
+          </div>
+        {/if}
+
+        {#each blocos as bloco (bloco.grupo)}
+          <section aria-label={bloco.grupo}>
+            <div class="cabeca linha-grade" class:com-botao={adicionando}>
+              <h4>{bloco.grupo} <span class="conta">{inteiro(bloco.itens.length)}</span></h4>
+              <span class="col-tempo">Tempo útil</span>
+              <span class="col-preco">Preço</span>
+              <span class="col-quanto">
+                {#if adicionando}<span class="sr-only">Adicionar</span>
+                {:else if tipo}{bloco.grupo === "EPI" ? "Por pessoa" : "Por equipe"}
+                {:else}{vista === DESATIVADOS ? "Era usado em" : "Usado em"}{/if}
+              </span>
+            </div>
+            <ul>
+              {#each bloco.itens as item (item.id)}
+                {@const usos = tiposDe(item).length}
+                <li class="item">
+                  <button type="button" class="linha-grade" class:com-botao={adicionando} onclick={() => (ficha = { item })}>
+                    <span class="nome">{item.descricao}</span>
+                    <span class="col-tempo">{plural(item.tempoUtil, "mês", "meses")}</span>
+                    <span class="col-preco">{moeda.format(item.preco)}</span>
+                    {#if tipo && !adicionando}
+                      <strong class="col-quanto">{inteiro(quantidadeEm(item, tipo.id))}</strong>
+                    {:else if !adicionando}
+                      <span class="col-quanto" class:sem-uso={usos === 0 && item.ativo}>{usos === 0 ? "Nenhum tipo" : plural(usos, "tipo", "tipos")}</span>
+                    {/if}
+                    {#if !adicionando}<span class="seta">{@render seta("avancar")}</span>{/if}
+                  </button>
+                  {#if adicionando}
+                    <button type="button" class="botao-secundario por" disabled={ocupado} aria-label={`Adicionar ${item.descricao}`} onclick={() => adicionar(item)}>
+                      Adicionar
+                    </button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          </section>
         {/each}
-      </tbody>
-    </table>
+
+        {#if ultimaAcao}
+          <div class="barra" role="status">
+            <p>{ultimaAcao.texto}</p>
+            <button type="button" class="botao-secundario" disabled={ocupado} onclick={desfazer}>Desfazer</button>
+          </div>
+        {/if}
+      </section>
+    {/if}
   </div>
-  {:else}
-  <h3 class="distancia">Escolha o tipo de equipe</h3>
-  <p class="texto-suave">Toque num tipo para ver os materiais exigidos e as quantidades de cada um.</p>
-  <div class="grade-tipos distancia" use:cascata={"tipos"}>
-    {#each resumoTipos as tipo (tipo.id)}
-      <button type="button" class="tipo-etiqueta etiqueta" onclick={() => (tipoId = tipo.id)}>
-        <span class="tipo-nome">{tipo.nome}</span>
-        <span class="texto-suave tipo-contagem">{tipo.epi} EPI · {tipo.epc} EPC</span>
-      </button>
-    {/each}
-  </div>
-  {/if}
-  {/if}
 </section>
 
+{#if ficha}
+  {#key ficha}
+    <FichaMaterial
+      item={ficha.item}
+      tipos={catalogo.tipos}
+      tipoAberto={tipo}
+      grupoInicial={filtroGrupo || "EPC"}
+      editavel={edicaoDisponivel}
+      salvar={salvarFicha}
+      retirar={retirarDoTipo}
+      {desativar}
+      fechar={() => (ficha = null)}
+    />
+  {/key}
+{/if}
+
 <style>
-  .filtros {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: 14px;
-  }
-
-  .cabecalho-acoes {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  /* Formulário de item: fica acima da lista, sem janela por cima */
-  .formulario-item {
+  .materiais {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    margin-bottom: 20px;
+    gap: 18px;
   }
 
-  .formulario-item h3 {
-    margin: 0;
-  }
-
-  .campos-item {
-    display: grid;
-    grid-template-columns: 120px minmax(260px, 1fr) 160px 180px;
-    gap: 14px;
-  }
-
-  .quantidades {
+  .materiais :where(ul, p, dl, dd) {
     margin: 0;
     padding: 0;
-    border: 0;
+    list-style: none;
+  }
+
+  .cartao {
     min-width: 0;
-  }
-
-  .quantidades legend {
-    padding: 0;
-    font-family: var(--fonte-titulo);
-    font-size: 0.92rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-  }
-
-  .quantidades p {
-    margin: 4px 0 12px;
-    font-size: 0.9rem;
-  }
-
-  .grade-quantidades {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    align-items: end;
-    gap: 12px;
-  }
-
-  /* O tipo que exige o item ganha destaque, para ler de relance onde ele entra */
-  .quantidade-tipo.com-valor {
-    color: var(--tinta);
-  }
-
-  .quantidade-tipo.com-valor :global(input) {
-    border-color: var(--primaria-texto);
-    font-weight: 600;
-  }
-
-  .acoes-formulario {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 10px;
-  }
-
-  .opcao-removidos {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    cursor: pointer;
-  }
-
-  .opcao-removidos input {
-    width: 20px;
-    height: 20px;
-  }
-
-  tr.removido td {
-    opacity: 0.6;
-  }
-
-  /* Visão dos itens desativados: escolher o item, marcar os grupos e ativar */
-  .desativados h3 {
-    margin: 0 0 4px;
-  }
-
-  .ativacao {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-    margin: 16px 0;
-  }
-
-  .ativacao h3,
-  .ativacao p {
-    margin: 0;
-  }
-
-  .grade-grupos-ativar {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-    gap: 10px;
-  }
-
-  .opcao-grupo {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 46px;
-    padding: 8px 12px;
+    background: var(--superficie-elevada);
     border: 1px solid var(--borda);
     border-radius: var(--raio);
-    cursor: pointer;
   }
 
-  .opcao-grupo input {
-    width: 20px;
-    height: 20px;
+  .icone {
+    display: block;
     flex: none;
+    width: 18px;
+    height: 18px;
   }
 
-  .opcao-grupo.marcado {
-    border-color: var(--primaria-texto);
-    background: color-mix(in srgb, var(--primaria) 10%, transparent);
+  .conta {
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
   }
 
-  .chips-tipos {
+  .topo-pagina {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px 20px;
   }
 
-  tr.selecionado td {
-    background: color-mix(in srgb, var(--primaria) 8%, transparent);
+  .topo-pagina h2 {
+    font-size: 2.1rem;
+    line-height: 1;
   }
 
-  .item-desativado {
-    padding: 0;
+  .topo-pagina p {
+    margin-top: 8px;
+    color: var(--tinta-suave);
+  }
+
+  .topo-pagina strong {
+    color: var(--tinta);
+    font-weight: 600;
+  }
+
+  .paineis {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 18px;
+  }
+
+  /* ---------- Tipos de equipe ---------- */
+  .tipos h3 {
+    padding: 14px 16px 6px;
+    border-top: 1px solid var(--borda);
+    color: var(--tinta-suave);
+    font-family: var(--fonte-texto);
+    font-size: 0.9rem;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+
+  .tipos .fora {
+    border-top: 1px solid var(--borda);
+  }
+
+  .opcao {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+    align-items: center;
+    gap: 2px 10px;
+    width: 100%;
+    min-height: 46px;
+    padding: 8px 10px 8px 16px;
     background: none;
     border: 0;
-    color: inherit;
-    font: inherit;
     text-align: left;
-    cursor: pointer;
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
+    transition: background-color 160ms ease;
   }
 
-  .acoes-linha {
+  .opcao:hover {
+    background: color-mix(in srgb, var(--primaria) 7%, transparent);
+  }
+
+  .opcao:focus-visible,
+  .item > button:first-child:focus-visible {
+    outline-offset: -3px;
+  }
+
+  .opcao[aria-current="true"] {
+    background: var(--primaria-suave);
+  }
+
+  .opcao-nome {
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .opcao-conta {
+    color: var(--tinta-suave);
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .opcao-seta {
+    color: var(--tinta-suave);
+  }
+
+  .opcao[aria-current="true"] .opcao-seta {
+    color: var(--primaria-texto);
+  }
+
+  /* ---------- Lista ---------- */
+  .lista {
+    scroll-margin-top: calc(var(--altura-topo) + 16px);
+  }
+
+  .voltar {
+    min-height: 44px;
+    margin: 8px 8px 0;
+  }
+
+  .lista-topo {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 20px;
+    padding: 18px 20px 14px;
+  }
+
+  .voltar + .lista-topo {
+    padding-top: 6px;
+  }
+
+  .lista-topo h3 {
+    font-size: 1.5rem;
+    line-height: 1.2;
+  }
+
+  .lista-topo h3:focus {
+    outline: none;
+  }
+
+  .lista-topo p {
+    margin-top: 4px;
+    color: var(--tinta-suave);
+  }
+
+  .lista-topo dl {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 28px;
+    margin-top: 6px;
+  }
+
+  .lista-topo dl div {
+    display: flex;
     gap: 8px;
   }
 
-  /* Grade de tipos de equipe: cada tipo é uma etiqueta que abre a lista de materiais */
-  .grade-tipos {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 12px;
+  .lista-topo dt {
+    color: var(--tinta-suave);
   }
 
-  .tipo-etiqueta {
+  .lista-topo dd {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lista-topo button {
+    min-height: 44px;
+  }
+
+  .ferramentas {
     display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-height: 76px;
-    padding: 16px 18px 16px 34px;
-    font: inherit;
-    color: inherit;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 20px 12px;
+    background: var(--superficie-elevada);
+  }
+
+  .ferramentas input {
+    flex: 1 1 240px;
+  }
+
+  .ferramentas input,
+  .ferramentas select {
+    height: 44px;
+  }
+
+  .nota {
+    padding: 2px 20px 14px;
+    color: var(--tinta-suave);
+  }
+
+  .vazio {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    padding: 24px 20px;
+    border-top: 1px solid var(--borda);
+    color: var(--tinta-suave);
+  }
+
+  .vazio p {
+    flex: 1 1 100%;
+  }
+
+  .linha-grade {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px 110px 100px 18px;
+    align-items: center;
+    gap: 4px 16px;
+    width: 100%;
+    padding: 11px 14px 11px 20px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .linha-grade.com-botao {
+    grid-template-columns: minmax(0, 1fr) 90px 110px;
+  }
+
+  .col-tempo,
+  .col-preco,
+  .col-quanto {
+    text-align: right;
+  }
+
+  .cabeca {
+    min-height: 44px;
+    padding-block: 6px;
+    background: var(--superficie);
+    border-block: 1px solid var(--borda);
+    color: var(--tinta-suave);
+    font-size: 0.88rem;
+  }
+
+  /* Adicionando, a última coluna do cabeçalho fica por cima do botão de cada linha */
+  .cabeca.com-botao {
+    grid-template-columns: minmax(0, 1fr) 90px 110px 102px;
+  }
+
+  .cabeca h4 {
+    margin: 0;
+    color: var(--tinta);
+    font-size: 1.1rem;
+    letter-spacing: 0.02em;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+  }
+
+  .item + :global(.item) {
+    border-top: 1px solid var(--borda);
+  }
+
+  .item .linha-grade {
+    min-height: 50px;
+    background: none;
+    border: 0;
+    color: var(--tinta-suave);
     text-align: left;
-    background: var(--superficie-elevada);
-    border: 1px solid var(--borda);
-    cursor: pointer;
-    transition: border-color 160ms ease, transform 160ms var(--ease-saida);
+    transition: background-color 160ms ease;
   }
 
-  .tipo-etiqueta:hover {
-    border-color: var(--primaria-texto);
+  .item .linha-grade:hover {
+    background: color-mix(in srgb, var(--primaria) 7%, transparent);
   }
 
-  .tipo-etiqueta:active {
-    transform: translateY(1px);
-  }
-
-  .tipo-etiqueta:focus-visible {
-    outline: 2px solid var(--primaria-texto);
-    outline-offset: 2px;
-  }
-
-  .tipo-nome {
-    font-family: var(--fonte-titulo);
-    font-weight: 700;
-    font-size: 1.05rem;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-  }
-
-  .tipo-contagem {
-    font-family: var(--fonte-codigo);
-    font-size: 0.82rem;
-  }
-
-  .quantidade {
-    display: inline-block;
-    min-width: 2.2em;
-    padding: 2px 8px;
-    border: 1px solid var(--borda-forte);
-    border-radius: 3px;
-    font-family: var(--fonte-codigo);
+  .nome {
+    color: var(--tinta);
     font-weight: 500;
-    text-align: center;
-    background: var(--superficie-elevada);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
-  @media (max-width: 900px) {
-    .campos-item {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  .item strong.col-quanto {
+    color: var(--tinta);
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
+  .sem-uso {
+    color: var(--atencao-texto);
+    font-weight: 600;
+  }
+
+  .por {
+    flex: none;
+    width: 104px;
+    min-height: 44px;
+    margin-right: 14px;
+  }
+
+  .barra {
+    position: sticky;
+    bottom: 12px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 12px;
+    padding: 10px 10px 10px 16px;
+    background: var(--superficie);
+    border: 1px solid var(--borda-forte);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra-envio);
+  }
+
+  .barra p {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .barra button {
+    flex: none;
+    min-height: 44px;
+  }
+
+  @media (min-width: 1000px) {
+    .paineis {
+      grid-template-columns: 350px minmax(0, 1fr);
     }
 
-    .campo-descricao {
-      grid-column: 1 / -1;
-      order: -1;
+    .tipos {
+      position: sticky;
+      top: calc(var(--altura-topo) + 16px);
+      max-height: calc(100dvh - var(--altura-topo) - 32px);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+
+    /* A busca acompanha a rolagem: a lista passa de cem materiais */
+    .ferramentas {
+      position: sticky;
+      top: var(--altura-topo);
+      z-index: 3;
     }
   }
 
   @media (max-width: 640px) {
-    .campos-item {
-      grid-template-columns: minmax(0, 1fr);
+    .topo-pagina h2 {
+      font-size: 1.8rem;
     }
 
-    .grade-quantidades {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+    .topo-pagina .botao,
+    .lista-topo .botao-secundario {
+      flex: 1 1 100%;
     }
 
-    .acoes-linha {
-      justify-content: flex-start;
+    .opcao {
+      min-height: 52px;
+    }
+
+    .lista-topo,
+    .ferramentas,
+    .nota,
+    .vazio {
+      padding-inline: 16px;
+    }
+
+    .ferramentas .alternador {
+      flex: 1 1 auto;
+    }
+
+    .ferramentas .alternador button {
+      flex: 1;
+      min-height: 44px;
+      padding: 0 8px;
+    }
+
+    .ferramentas input {
+      flex-basis: 100%;
+    }
+
+    .ferramentas select {
+      flex: 1 1 130px;
+    }
+
+    /* Tempo útil e preço descem para baixo do nome */
+    .linha-grade,
+    .linha-grade.com-botao {
+      grid-template-columns: auto minmax(0, 1fr) auto 18px;
+      gap: 2px 12px;
+      padding-inline: 16px 10px;
+    }
+
+    .item .nome {
+      grid-column: 1 / 3;
+    }
+
+    .item .col-tempo,
+    .item .col-preco {
+      grid-row: 2;
+      font-size: 0.9rem;
+      text-align: left;
+    }
+
+    .item .col-quanto {
+      grid-column: 3;
+      grid-row: 1 / 3;
+    }
+
+    .item .seta {
+      grid-column: 4;
+      grid-row: 1 / 3;
+    }
+
+    .cabeca h4 {
+      grid-column: 1 / 3;
+    }
+
+    .cabeca .col-tempo,
+    .cabeca .col-preco {
+      display: none;
+    }
+
+    .por {
+      width: auto;
+      margin-right: 12px;
+    }
+
+    /* A barra de abas do app fica no rodapé: esta para logo acima */
+    .barra {
+      bottom: calc(70px + env(safe-area-inset-bottom));
     }
   }
 </style>

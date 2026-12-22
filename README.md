@@ -81,9 +81,12 @@ Criar, editar nome, login e perfil, redefinir senha (informada ou gerada, mostra
 
 A lista de EPI e EPC por tipo de equipe fica no banco (migração `supabase/migrations/20261108100000_catalogo_materiais.sql`). Na primeira consulta com a tabela vazia, o servidor carrega os 224 itens do arquivo, com os mesmos números que as blitz já gravadas usam.
 
-- **Administradores** adicionam, editam, retiram e desativam itens na aba **Materiais**. Quem só consulta vê a lista, sem os botões.
-- **Retirar** tira o item só do tipo de equipe que está aberto (zera a quantidade dele): sai da lista desse tipo e do app de campo, e os outros tipos continuam com o item. Para voltar, edite o item em outro tipo e informe a quantidade.
-- **Desativar** tira o item de todos os tipos de uma vez: ele sai das listas e das próximas blitz, mas continua no histórico e nas pendências. Os desativados aparecem em "Mostrar itens desativados" e dá para **Reativar**.
+- A aba **Materiais** tem os tipos de equipe à esquerda e os materiais do escolhido à direita. **Todos os materiais** mostra e busca no catálogo inteiro, com quantos tipos usam cada um ("Nenhum tipo" aparece em destaque). Em cada tipo, o topo mostra quanto custa o EPI de cada colaborador e o EPC da equipe (preço do catálogo × quantidade).
+- Tocar num material abre a **ficha** dele (`FichaMaterial.svelte`), com preço, tempo útil e a quantidade em cada tipo. **Administradores** editam ali mesmo; quem só consulta vê os dados, sem os botões.
+- **Adicionar materiais**, dentro de um tipo, lista o que ele ainda não usa. Cada material entra com 1 unidade, e a quantidade se ajusta na ficha.
+- **Retirar só de** um tipo zera a quantidade dele: o material sai da lista desse tipo e do app de campo, e os outros tipos continuam com ele. Se nenhum outro tipo usa o material, o caminho é desativar.
+- **Desativar em todos os tipos** tira o material das listas e das próximas blitz, mas ele continua no histórico e nas pendências. Fica em **Desativados**, de onde dá para conferir as quantidades e **Reativar**.
+- Depois de salvar, adicionar, retirar, desativar ou reativar aparece **Desfazer** por 15 segundos.
 - Os **tipos de equipe** são fixos. O que se edita por item é grupo, descrição, tempo útil, preço e a quantidade exigida em cada tipo.
 - O app de campo recebe a lista por `/api/campo/materiais` (só itens ativos, sem preço) e a atualiza sozinho. Cada blitz leva a versão da lista que o celular viu: itens criados depois dela não são exigidos dessa blitz, e itens removidos depois dela ainda são aceitos. Assim uma blitz feita sem sinal não fica presa na fila por causa de uma edição.
 - Alterar a quantidade de um item não muda blitz já registradas: elas guardam a quantidade exigida na época. Alterar a descrição aparece também no histórico.
