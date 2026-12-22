@@ -32,6 +32,9 @@ export const INSPETOR_MAXIMO = 80;
 // Cada foto é reduzida no celular antes do envio; o servidor recusa acima disto (a Vercel limita o corpo a ~4,5 MB).
 export const FOTO_TAMANHO_MAXIMO = 3 * 1024 * 1024;
 
+// Pendência aberta há mais dias que isto é destacada no Controle e no Dashboard.
+export const DIAS_PENDENCIA_ANTIGA = 15;
+
 export const STATUS_LABEL: Record<StatusItem, string> = {
   ok: "OK",
   nao_ok: "Troca",

@@ -17,6 +17,7 @@
   import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, podeEditar, sessao } from "./lib/sessao.svelte";
   import { alternarTema, tema } from "./lib/tema.svelte";
   import { guardarEstado, lerEstado } from "./lib/estado";
+  import type { AlvoControle } from "./lib/tipos";
   import { carregarGrupos } from "./lib/grupos.svelte";
 
   type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios";
@@ -112,6 +113,15 @@
     salvarRolagem();
     aba = destino;
     restaurarRolagem(rolagens[destino]);
+  }
+
+  // Atalho de outra aba para uma equipe ou um material no Controle, que abre do começo da página.
+  let alvoControle = $state.raw<AlvoControle | null>(null);
+
+  function abrirControle(alvo: AlvoControle) {
+    alvoControle = { ...alvo };
+    rolagens.controle = 0;
+    irPara("controle");
   }
   let listaAbas: HTMLElement | undefined = $state();
   let indicador: HTMLElement | undefined = $state();
@@ -258,13 +268,13 @@
 
   <main class="conteudo">
     <div data-aba="dashboard" id="painel-dashboard" role="tabpanel" aria-labelledby="aba-dashboard" class:oculto={aba !== "dashboard"}>
-      <Dashboard ativo={aba === "dashboard"} abrirControle={() => irPara("controle")} />
+      <Dashboard ativo={aba === "dashboard"} {abrirControle} />
     </div>
     <div data-aba="blitzes" id="painel-blitzes" role="tabpanel" aria-labelledby="aba-blitzes" class:oculto={aba !== "blitzes"}>
       <Blitzes ativo={aba === "blitzes"} />
     </div>
     <div data-aba="controle" id="painel-controle" role="tabpanel" aria-labelledby="aba-controle" class:oculto={aba !== "controle"}>
-      <Controle ativo={aba === "controle"} />
+      <Controle ativo={aba === "controle"} alvo={alvoControle} />
     </div>
     <div data-aba="materiais" id="painel-materiais" role="tabpanel" aria-labelledby="aba-materiais" class:oculto={aba !== "materiais"}>
       <Materiais ativo={aba === "materiais"} />

@@ -434,6 +434,56 @@ input::placeholder {
   transform: scale(0.98);
 }
 
+/* Ação leve, no meio do texto ou ao lado de outra mais forte */
+.botao-texto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  border-radius: var(--raio);
+  color: var(--primaria);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.botao-texto:hover:not(:disabled) {
+  background: var(--primaria-suave);
+}
+
+/* Opções que se excluem, num controle só */
+.alternador {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--superficie);
+  border: 1px solid var(--borda);
+  border-radius: var(--raio);
+}
+
+.alternador button {
+  min-height: 36px;
+  padding: 0 14px;
+  background: none;
+  border: 0;
+  border-radius: 4px;
+  color: var(--tinta-suave);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.alternador button:hover {
+  color: var(--tinta);
+}
+
+.alternador button[aria-pressed="true"] {
+  background: var(--primaria);
+  color: var(--primaria-tinta);
+}
+
 /* Ação destrutiva fica neutra até o toque: o vermelho é reservado para o status "Faltante". */
 .botao-perigo {
   background: transparent;

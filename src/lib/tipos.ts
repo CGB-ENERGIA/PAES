@@ -285,7 +285,9 @@ export interface RankingEquipe {
   processo: string | null;
   base: string | null;
   blitzes: number;
+  // Última blitz no mês consultado, e a última de todas até o fim dele (nula: nunca inspecionada).
   ultimaData: string | null;
+  ultimaDeTodas: string | null;
   conforme: boolean | null;
   // O que a última blitz da equipe verificou; "todos" quando ela olhou EPI e EPC.
   ultimoEscopo: EscopoBlitz | null;
@@ -296,14 +298,24 @@ export interface RankingEquipe {
   regularizadaEm: string | null;
 }
 
-export interface RankingItem {
-  unidadesFaltantes: number;
+// Material com pendência em aberto no Controle, de qualquer mês.
+export interface MaterialEmFalta {
   itemId: number;
   descricao: string;
   grupo: Grupo;
-  faltantes: number;
-  naoOk: number;
-  total: number;
+  // Pendências, unidades que faltam entregar ou trocar e equipes que esperam o material.
+  itens: number;
+  unidades: number;
+  equipes: number;
+}
+
+// O que abrir no Controle quando a pessoa chega por um atalho de outra aba.
+export interface AlvoControle {
+  vista: "equipe" | "material";
+  // Prefixo da equipe ou código do material. Sem ele, abre a lista.
+  chave?: string;
+  // Só o que está em aberto há mais de DIAS_PENDENCIA_ANTIGA dias.
+  antigas?: boolean;
 }
 
 export interface Dashboard {
@@ -311,10 +323,19 @@ export interface Dashboard {
   totalBlitzes: number;
   equipesParticipantes: number;
   equipesTotais: number;
-  percentualConformes: number | null;
-  // Trocas e Faltantes ainda não resolvidos; nulo se o controle não está ativo no banco.
-  pendenciasAbertas: number | null;
+  // O mês anterior, para comparar.
+  anterior: { mes: string; blitzes: number; equipes: number };
+  // Trocas e Faltantes no Controle; nulo se o controle não está ativo no banco.
+  pendencias: {
+    // Em aberto agora, de qualquer mês.
+    abertas: number;
+    equipes: number;
+    antigas: number;
+    // Encontradas nas blitz do mês e quantas delas já foram resolvidas.
+    encontradasNoMes: number;
+    resolvidasDoMes: number;
+  } | null;
   participantes: RankingEquipe[];
   naoParticipantes: RankingEquipe[];
-  itensPendentes: RankingItem[];
+  materiais: MaterialEmFalta[];
 }

@@ -119,7 +119,12 @@ Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracte
 
 ## Dashboard
 
-Do topo para baixo: a **faixa de indicadores** (pendências em aberto, que leva ao Controle; equipes com todos OK; equipes que participaram; blitzes no mês), depois a coluna principal com os **filtros por processo** (cada um mostra quantas equipes do processo participaram) e a tabela **Equipes que participaram**, ao lado a lista **Itens que mais faltam** (os 8 primeiros, o resto abre sob demanda) e, por fim, as equipes que **não participaram**, por processo. Abaixo de 1100 px a lateral desce para baixo da tabela, e no celular cada equipe vira um cartão.
+A página responde a quatro perguntas, nesta ordem, e cada bloco diz se fala **do mês** ou **de agora**:
+
+- **Inspeções do mês**: quantas equipes do cadastro já foram inspecionadas, a comparação com o mês anterior e a cobertura de cada processo. "Ver as N que faltam" abre a lista das equipes daquele processo sem blitz no mês.
+- **Pendências agora**: o que está em aberto no Controle, de todos os meses, e o que passou de 15 dias (`DIAS_PENDENCIA_ANTIGA`), com atalhos para o Controle. Abaixo, quantas das pendências encontradas no mês já foram resolvidas.
+- **Equipes do mês**: toda equipe está em **Com pendência**, **Em dia** ou **Sem blitz**, então as três somam o cadastro. "Com pendência" e "Em dia" valem pelo que o Controle diz agora, e não só pela última blitz. Sem blitz mostra primeiro as nunca inspecionadas e depois as mais antigas. Há busca e filtros de processo e base; a equipe com algo em aberto leva direto a ela no Controle.
+- **O que mais falta agora**: os materiais com mais itens em aberto, de todos os meses. Cada um abre no Controle a lista de quem precisa dele.
 
 ## Controle de pendências
 
@@ -134,7 +139,6 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - A **Multa** fica no topo, em `MultaControle.svelte`, com a explicação, o termômetro e a arte para o WhatsApp no "?". Ela não segue os filtros.
 - Botão **Exportar planilha** gera um `.xlsx` com o filtro de situação escolhido, incluindo as colunas Inspetor e Valor (R$).
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
-- Na tabela **Equipes que participaram** do Dashboard, a equipe com Troca ou Faltante na última blitz mostra **N em aberto** (e quantas já foram resolvidas) ou **Regularizada** com o dia da última resolução, quando o Controle não tem mais nada em aberto dela (de qualquer blitz). Um filtro acima da tabela separa **Com pendência em aberto**, **Regularizadas** e **Todos OK**.
 - Precisa da migração `supabase/migrations/20261106100000_pendencias_resolvidas.sql`, rodada no SQL Editor depois das anteriores. Sem ela, a aba mostra um aviso e o Dashboard continua funcionando sem esse indicador.
 
 ## Pendências de configuração

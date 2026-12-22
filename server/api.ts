@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import * as XLSX from "xlsx";
 import {
+  DIAS_PENDENCIA_ANTIGA,
   ESCOPOS,
   GRUPOS_EQUIPE,
   FOTO_TAMANHO_MAXIMO,
@@ -20,6 +21,7 @@ import type {
   Item,
   ItemBlitz,
   ItemCatalogo,
+  MaterialEmFalta,
   NovaBlitz,
   ListaPendencias,
   ImportacaoBaixas,
@@ -27,7 +29,6 @@ import type {
   PessoaItem,
   PessoaPendente,
   RankingEquipe,
-  RankingItem,
   SituacaoEpi,
   StatusItem,
   UsuarioGerenciado,
@@ -1677,10 +1678,26 @@ function situacaoDasPendencias(
   };
 }
 
+function mesAnteriorA(mes: string): string {
+  const [ano, numero] = mes.split("-").map(Number);
+  return numero === 1 ? `${ano - 1}-12` : `${ano}-${String(numero - 1).padStart(2, "0")}`;
+}
+
+// Prefixo e data de toda blitz até o fim do mês: a comparação com o mês anterior e a última inspeção de cada equipe.
+async function historicoDeBlitzes(mes: string): Promise<{ prefixo: string; data: string }[]> {
+  const { fim } = intervaloDoMes(mes);
+  const { data, error } = await lerTodas<{ prefixo: string; data: string }>((de, ate) =>
+    db.from("blitzes").select("prefixo, data").lt("data", fim).order("data").order("id").range(de, ate),
+  );
+  if (error) throw error;
+  return data;
+}
+
 async function montarDashboard(mes: string): Promise<Dashboard> {
-  const [blitzes, equipes, pendencias] = await Promise.all([
+  const [blitzes, equipes, historico, pendencias] = await Promise.all([
     carregarBlitzes(mes),
     listarEquipes(),
+    historicoDeBlitzes(mes),
     // Nulo enquanto a migração do controle não foi rodada: o dashboard continua funcionando sem o número.
     carregarPendencias().catch(() => null),
   ]);
@@ -1704,6 +1721,11 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
     pendenciasPorEquipe.set(p.prefixo, atual);
   }
 
+  // Em ordem de data: a última gravada é a mais recente.
+  const ultimaDeTodas = new Map(historico.map((blitz) => [blitz.prefixo, blitz.data]));
+  const mesAnterior = mesAnteriorA(mes);
+  const doMesAnterior = historico.filter((blitz) => blitz.data.startsWith(mesAnterior));
+
   const ranking: RankingEquipe[] = equipes.map((equipe) => {
     // blitzes chegam em ordem decrescente de data: a primeira é a mais recente
     const lista = porEquipe.get(equipe.prefixo) ?? [];
@@ -1723,6 +1745,7 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
       base: equipe.base,
       blitzes: lista.length,
       ultimaData: ultima?.data ?? null,
+      ultimaDeTodas: ultimaDeTodas.get(equipe.prefixo) ?? null,
       conforme: ultima ? doUltimoDia.every((blitz) => blitz.conforme) : null,
       ultimoEscopo,
       ...situacaoDasPendencias(pendencias ? (pendenciasPorEquipe.get(equipe.prefixo) ?? { abertas: 0, resolvidas: 0, ultima: null }) : null),
@@ -1736,51 +1759,54 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
     .filter((equipe) => equipe.blitzes === 0)
     .sort((a, b) => a.prefixo.localeCompare(b.prefixo));
 
-  const conformes = participantes.filter((equipe) => equipe.conforme === true).length;
-  const percentualConformes =
-    participantes.length > 0 ? Math.round((conformes / participantes.length) * 1000) / 10 : null;
-
-  // O card lista só o que ainda está em aberto: o que foi resolvido no Controle (item trocado ou entregue) sai daqui.
-  // Sem a migração do controle não há como saber o que foi resolvido, então tudo continua listado.
-  const emAberto = pendencias
-    ? new Set(pendencias.filter((p) => p.resolvidaEm === null).map((p) => `${p.blitzId}:${p.itemId}`))
-    : null;
-
-  const contagemItens = new Map<number, RankingItem>();
-  for (const blitz of blitzes) {
-    for (const item of blitz.itensNaoConformes) {
-      if (emAberto && !emAberto.has(`${blitz.id}:${item.itemId}`)) continue;
-      const registro = contagemItens.get(item.itemId) ?? {
-        itemId: item.itemId,
-        descricao: item.descricao,
-        grupo: item.grupo,
-        unidadesFaltantes: 0,
-        faltantes: 0,
-        naoOk: 0,
-        total: 0,
-      };
-      if (item.status === "faltante") registro.faltantes += 1;
-      else registro.naoOk += 1;
-      registro.unidadesFaltantes += Math.max(0, item.exigida - item.encontrada);
-      registro.total = registro.faltantes + registro.naoOk;
-      contagemItens.set(item.itemId, registro);
-    }
+  // O que está em aberto no Controle agora, de qualquer mês, por material.
+  const abertas = (pendencias ?? []).filter((p) => p.resolvidaEm === null);
+  const porMaterial = new Map<number, MaterialEmFalta & { prefixos: Set<string> }>();
+  for (const p of abertas) {
+    const material = porMaterial.get(p.itemId) ?? {
+      itemId: p.itemId,
+      descricao: p.descricao,
+      grupo: p.grupo,
+      itens: 0,
+      unidades: 0,
+      equipes: 0,
+      prefixos: new Set<string>(),
+    };
+    material.itens += 1;
+    material.unidades += p.quantidade;
+    material.prefixos.add(p.prefixo);
+    porMaterial.set(p.itemId, material);
   }
+  const materiais = [...porMaterial.values()]
+    .map(({ prefixos, ...material }) => ({ ...material, equipes: prefixos.size }))
+    .sort((a, b) => b.itens - a.itens || b.unidades - a.unidades || a.descricao.localeCompare(b.descricao));
 
-  const itensPendentes = [...contagemItens.values()].sort(
-    (a, b) => b.total - a.total || b.faltantes - a.faltantes || a.descricao.localeCompare(b.descricao),
-  );
+  const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const limite = new Date(Date.parse(hoje) - DIAS_PENDENCIA_ANTIGA * 86_400_000).toISOString().slice(0, 10);
+  const doMes = (pendencias ?? []).filter((p) => p.data.startsWith(mes));
 
   return {
     mes,
     totalBlitzes: blitzes.length,
     equipesParticipantes: participantes.length,
     equipesTotais: equipes.length,
-    percentualConformes,
-    pendenciasAbertas: pendencias ? pendencias.filter((p) => p.resolvidaEm === null).length : null,
+    anterior: {
+      mes: mesAnterior,
+      blitzes: doMesAnterior.length,
+      equipes: new Set(doMesAnterior.map((blitz) => blitz.prefixo)).size,
+    },
+    pendencias: pendencias
+      ? {
+          abertas: abertas.length,
+          equipes: new Set(abertas.map((p) => p.prefixo)).size,
+          antigas: abertas.filter((p) => p.data.slice(0, 10) < limite).length,
+          encontradasNoMes: doMes.length,
+          resolvidasDoMes: doMes.filter((p) => p.resolvidaEm !== null).length,
+        }
+      : null,
     participantes,
     naoParticipantes,
-    itensPendentes,
+    materiais,
   };
 }
 

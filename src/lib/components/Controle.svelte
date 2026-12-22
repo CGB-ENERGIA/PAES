@@ -1,8 +1,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { api } from "../api";
-  import { PROCESSOS } from "../compartilhado";
-  import type { FiltroPendencias, FotoBlitz, Grupo, Pendencia } from "../tipos";
+  import { DIAS_PENDENCIA_ANTIGA, PROCESSOS } from "../compartilhado";
+  import type { AlvoControle, FiltroPendencias, FotoBlitz, Grupo, Pendencia } from "../tipos";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { dataHoje, formatarData, moeda, normalizarTexto, numero } from "../format";
@@ -14,17 +14,18 @@
 
   interface Props {
     ativo: boolean;
+    // Equipe ou material que outra aba pediu para abrir. Cada pedido é um objeto novo.
+    alvo?: AlvoControle | null;
   }
 
-  let { ativo }: Props = $props();
+  let { ativo, alvo = null }: Props = $props();
 
   // A página é uma lista à esquerda e, à direita, os itens do que foi escolhido nela. A lista é de equipes ("o que falta
   // nesta equipe?") ou de materiais ("quem precisa deste material?"). Os filtros são os mesmos para os dois lados.
   type Vista = "equipe" | "material";
   type Ordem = "quantidade" | "antigas" | "valor" | "nome";
 
-  // Pendência aberta há mais dias que isto é destacada e tem um filtro próprio.
-  const LIMITE_DIAS = 15;
+  const LIMITE_DIAS = DIAS_PENDENCIA_ANTIGA;
 
   // O que o usuário estava vendo volta igual ao recarregar.
   const salvo = lerEstado("controle", {
@@ -311,7 +312,22 @@
       if (assinatura === assinaturaAnterior) return;
       assinaturaAnterior = assinatura;
       marcadas = [];
-      if (selecionada !== null && !linhas.some((linha) => linha.chave === selecionada)) selecionada = null;
+      if (carregou && selecionada !== null && !linhas.some((linha) => linha.chave === selecionada)) selecionada = null;
+    });
+  });
+
+  // Chegou por um atalho: mostra o que foi pedido, sem filtros antigos no caminho.
+  $effect(() => {
+    const pedido = alvo;
+    if (!pedido) return;
+    untrack(() => {
+      limparFiltros();
+      mostrar = "abertas";
+      soAntigas = pedido.antigas ?? false;
+      vista = pedido.vista;
+      selecionada = pedido.chave ?? null;
+      marcadas = [];
+      fecharUltimaAcao();
     });
   });
 
@@ -628,7 +644,7 @@
     {#if mostrarLista}
       <div class="filtros" role="search" aria-label="Filtros das pendências">
         <div class="filtros-linha">
-          <div class="segmentos" role="group" aria-label="Situação">
+          <div class="alternador" role="group" aria-label="Situação">
             {#each situacoes as s (s.valor)}
               <button type="button" aria-pressed={mostrar === s.valor} onclick={() => (mostrar = s.valor)}>
                 {s.rotulo} <span class="conta">{inteiro(contarCom({ mostrar: s.valor }))}</span>
@@ -688,7 +704,7 @@
       {#if mostrarLista}
         <nav class="lista" aria-label={vista === "equipe" ? "Equipes" : "Materiais"}>
           <div class="lista-topo">
-            <div class="segmentos" role="group" aria-label="Organizar por">
+            <div class="alternador" role="group" aria-label="Organizar por">
               <button type="button" aria-pressed={vista === "equipe"} onclick={() => trocarVista("equipe")}>Por equipe</button>
               <button type="button" aria-pressed={vista === "material"} onclick={() => trocarVista("material")}>Por material</button>
             </div>
@@ -947,24 +963,6 @@
     opacity: 0.75;
   }
 
-  .botao-texto {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: 40px;
-    padding: 0 8px;
-    background: none;
-    border: 0;
-    border-radius: var(--raio);
-    color: var(--primaria);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .botao-texto:hover:not(:disabled) {
-    background: var(--primaria-suave);
-  }
-
   .vazio {
     padding: 20px;
     color: var(--tinta-suave);
@@ -1047,37 +1045,6 @@
     min-height: 44px;
   }
 
-  /* Opções que se excluem, num controle só */
-  .segmentos {
-    display: inline-flex;
-    padding: 3px;
-    background: var(--superficie);
-    border: 1px solid var(--borda);
-    border-radius: var(--raio);
-  }
-
-  .segmentos button {
-    min-height: 36px;
-    padding: 0 14px;
-    background: none;
-    border: 0;
-    border-radius: 4px;
-    color: var(--tinta-suave);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background-color 160ms ease, color 160ms ease;
-  }
-
-  .segmentos button:hover {
-    color: var(--tinta);
-  }
-
-  .segmentos button[aria-pressed="true"] {
-    background: var(--primaria);
-    color: var(--primaria-tinta);
-  }
-
   /* Filtros que ligam e desligam */
   .fichas {
     display: flex;
@@ -1131,7 +1098,7 @@
     border-bottom: 1px solid var(--borda);
   }
 
-  .lista-topo .segmentos button {
+  .lista-topo .alternador button {
     padding: 0 10px;
   }
 
@@ -1651,12 +1618,12 @@
       font-size: 1.8rem;
     }
 
-    .segmentos {
+    .alternador {
       display: flex;
       flex: 1 1 100%;
     }
 
-    .segmentos button {
+    .alternador button {
       flex: 1;
       min-height: 44px;
       padding: 0 6px;
@@ -1666,12 +1633,12 @@
       flex-wrap: nowrap;
     }
 
-    .lista-topo .segmentos {
+    .lista-topo .alternador {
       flex: 1 1 auto;
       min-width: 0;
     }
 
-    .lista-topo .segmentos button {
+    .lista-topo .alternador button {
       padding: 0 4px;
     }
 
