@@ -89,14 +89,16 @@ A lista de EPI e EPC por tipo de equipe fica no banco (migração `supabase/migr
 - Alterar a quantidade de um item não muda blitz já registradas: elas guardam a quantidade exigida na época. Alterar a descrição aparece também no histórico.
 - Enquanto a migração não rodou, tudo funciona com o arquivo e a aba Materiais avisa que a edição ainda não está ativa.
 
-## Escopo da blitz: tudo, só EPI ou só EPC
+## Escopo da blitz: EPI individual ou EPC da equipe
 
-No app de campo, o encarregado escolhe **O que verificar nesta blitz**: **Tudo** (padrão), **EPI** ou **EPC**. Só o que foi escolhido é exigido e enviado; o resto não entra na blitz.
+O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC**. Só o escolhido é exigido e enviado; o outro é outra blitz. (O escopo "Tudo" não é mais criado pelo app, mas as blitz antigas continuam valendo.)
 
-- **EPI**: o EPI de cada colaborador é obrigatório e o EPC não é aceito. **EPC**: o EPC da equipe é obrigatório e o EPI por colaborador não é aceito.
-- O painel mostra a marca **Só EPI** ou **Só EPC** no histórico de Blitzes e no ranking do Dashboard, para uma blitz parcial não parecer que verificou tudo. Uma blitz parcial não gera pendência do que não verificou.
-- **GOMAN, só EPC**: em vez da lista de colaboradores (que só serve ao EPI de cada um), o app pede o **nome do encarregado**, com as mesmas sugestões e o mesmo pedido de cadastro dos colaboradores. O nome é gravado como o único nome da blitz (`colaboradores`), sem mudança no banco, e o histórico de Blitzes o mostra como **Encarregado**. Nos outros processos, ou quando o EPI entra, continua a lista de colaboradores.
-- Precisa da migração `supabase/migrations/20261108120000_blitz_escopo.sql` (coluna `blitzes.escopo` e parâmetro `p_escopo` em `registrar_blitz`). Enquanto ela não roda, blitz de escopo "Tudo" funciona como sempre, o painel trata todas as blitz como completas, e uma blitz parcial é recusada com a instrução de rodar a migração.
+- **EPI, individual**: a pessoa informa a equipe e **um colaborador**, e marca os EPIs dele. Cada colaborador é uma blitz; depois de registrar, a equipe continua preenchida para o próximo. O EPC não é aceito.
+- **EPC**: a equipe e o nome dos membros, com o EPC da equipe. O EPI por colaborador não é aceito.
+- **Quantidade**: ao marcar **Troca** ou **Faltante** num item com mais de uma unidade exigida, um modal pergunta quantas (de 1 até o exigido; no EPI, por colaborador). Item de 1 unidade não pergunta. No EPI a quantidade fica em `blitz_epi_pessoas.quantidade` e entra no valor da pendência (preço × quantidade); a aba Blitzes mostra `×N`.
+- O painel mostra a marca **Só EPI** ou **Só EPC** no histórico de Blitzes e no ranking do Dashboard. No Dashboard, a situação de uma equipe vale para todas as blitz do último dia dela (várias blitz de EPI no mesmo dia contam juntas).
+- **GOMAN, EPC**: em vez da lista de colaboradores, o app pede o **nome do encarregado**, com as mesmas sugestões e o mesmo pedido de cadastro. O nome é gravado como o único nome da blitz (`colaboradores`) e o histórico de Blitzes o mostra como **Encarregado**.
+- Precisa das migrações `20261108120000_blitz_escopo.sql` (coluna `blitzes.escopo` e parâmetro `p_escopo` em `registrar_blitz`) e `20261222100000_epi_quantidade.sql` (coluna `blitz_epi_pessoas.quantidade`). Sem a segunda, tudo funciona com 1 unidade por pendência de EPI, e uma Troca ou Faltante de EPI com mais de 1 unidade é recusada com a instrução de rodar a migração.
 
 ## Inspetor e fotos de evidência
 

@@ -3,15 +3,12 @@
   import materiaisJson from "../lib/data/materiais.json";
   import { dataHoje, formatarData } from "../lib/format";
   import {
-    ESCOPOS,
-    PROCESSO_DO_ENCARREGADO,
     blitzDoEncarregado,
     FOTOS_MAXIMO,
     FOTOS_MINIMO,
     INSPETOR_MAXIMO,
     INSPETOR_MINIMO,
     PROCESSOS,
-    ROTULO_ESCOPO,
   } from "../lib/compartilhado";
   import { mostrarAviso } from "../lib/avisos.svelte";
   import { fila, type BlitzPendente, type FotoPendente } from "../lib/fila";
@@ -54,10 +51,11 @@
   // Nomes aprovados, para sugestão. Vazio enquanto não carrega ou se o servidor não responder.
   let sugestoes = $state<string[]>([]);
   let solicitando = $state(false);
-  // EPC é por equipe. EPI é por colaborador: cada pessoa tem a própria situação de cada EPI.
+  // Situação de cada item, pelo código do item. EPC é da equipe; EPI é de um colaborador por blitz. Os códigos de EPI e
+  // de EPC não se repetem, então uma lista só serve aos dois.
   let escolhas = $state<Record<number, Escolha>>({});
-  let escolhasEpi = $state<Record<string, Record<number, Situacao>>>({});
-  let pessoaAtual = $state("");
+  // EPI individual: o colaborador desta blitz.
+  let pessoa = $state("");
 
   let pendentes = $state<BlitzPendente[]>([]);
   let enviando = $state(false);
@@ -156,85 +154,63 @@
   const itensEpi = $derived(itens.filter((item) => item.grupo === "EPI"));
   const itensEpc = $derived(itens.filter((item) => item.grupo === "EPC"));
 
-  // Pessoa mostrada nas abas de EPI: a escolhida, ou a primeira da equipe.
-  const pessoaMostrada = $derived(
-    colaboradoresValidos.includes(pessoaAtual) ? pessoaAtual : (colaboradoresValidos[0] ?? ""),
-  );
+  // Primeira escolha da blitz: EPI (um colaborador de cada vez) ou EPC (a equipe e os nomes dos membros). Só o
+  // escolhido é exigido e enviado; o outro vira outra blitz.
+  let modo = $state<"epi" | "epc" | null>(null);
+  const escopo = $derived<EscopoBlitz>(modo === "epi" ? "epi" : "epc");
+  const incluiEpi = $derived(modo === "epi");
+  const incluiEpc = $derived(modo === "epc");
+  const itensDoModo = $derived(modo === "epi" ? itensEpi : modo === "epc" ? itensEpc : []);
 
-  function respondidosEpiDe(nome: string): number {
-    return itensEpi.filter((item) => escolhasEpi[nome]?.[item.id]).length;
-  }
+  const pessoaNormalizada = $derived(pessoa.replace(/\s+/g, " ").trim());
+  const pessoaValida = $derived(pessoaNormalizada.length >= 3 && pessoaNormalizada.length <= 120);
 
-  const respondidosEpi = $derived(colaboradoresValidos.reduce((soma, nome) => soma + respondidosEpiDe(nome), 0));
-  const totalEpi = $derived(colaboradoresValidos.length * itensEpi.length);
-  const respondidosEpc = $derived(itensEpc.filter((item) => escolhas[item.id]).length);
-
-  // O que esta blitz verifica: tudo, só o EPI ou só o EPC. Só o escolhido é exigido e enviado.
-  let escopo = $state<EscopoBlitz>("todos");
-  const incluiEpi = $derived(escopo !== "epc");
-  const incluiEpc = $derived(escopo !== "epi");
-
-  // GOMAN com só EPC: pede o nome do encarregado no lugar dos colaboradores. O servidor guarda o nome na lista de
-  // nomes da blitz, então ele vale como o único "colaborador" dela.
-  const porEncarregado = $derived(blitzDoEncarregado(escopo, processoDaBlitz));
+  // GOMAN com EPC: pede o nome do encarregado no lugar dos colaboradores. O servidor guarda o nome na lista de nomes
+  // da blitz, então ele vale como o único "colaborador" dela.
+  const porEncarregado = $derived(blitzDoEncarregado(escopo, modo === "epc" ? processoDaBlitz : null));
   let encarregado = $state("");
   const encarregadoNormalizado = $derived(encarregado.replace(/\s+/g, " ").trim());
   const encarregadoValido = $derived(encarregadoNormalizado.length >= 3 && encarregadoNormalizado.length <= 120);
-  // Os nomes que a blitz leva: o encarregado ou os colaboradores digitados.
-  const nomesDaBlitz = $derived(porEncarregado ? (encarregadoValido ? [encarregadoNormalizado] : []) : colaboradoresValidos);
-  const faltam = $derived(
-    (incluiEpc ? itensEpc.length - respondidosEpc : 0) + (incluiEpi ? totalEpi - respondidosEpi : 0),
+  // Os nomes que a blitz leva: o colaborador do EPI, o encarregado ou os colaboradores digitados.
+  const nomesDaBlitz = $derived(
+    modo === "epi"
+      ? pessoaValida
+        ? [pessoaNormalizada]
+        : []
+      : porEncarregado
+        ? encarregadoValido
+          ? [encarregadoNormalizado]
+          : []
+        : colaboradoresValidos,
   );
-  const itensNoEscopo = $derived((incluiEpi ? itensEpi.length : 0) + (incluiEpc ? itensEpc.length : 0));
+  const respondidos = $derived(itensDoModo.filter((item) => escolhas[item.id]).length);
+  const faltam = $derived(itensDoModo.length - respondidos);
 
-  // EPI e EPC são mostrados um de cada vez, para a pessoa escolher por onde começar.
-  let grupoAtual = $state<"EPI" | "EPC">("EPI");
-  const GRUPOS = ["EPI", "EPC"] as const;
-
-  function escolherEscopo(novo: EscopoBlitz) {
-    escopo = novo;
+  function escolherModo(novo: "epi" | "epc") {
+    modo = novo;
     antesDaMarcacao = null;
-    // O grupo mostrado acompanha a escolha: só EPI mostra o EPI, só EPC mostra o EPC.
-    if (novo === "epi") grupoAtual = "EPI";
-    if (novo === "epc") grupoAtual = "EPC";
+    caixaQuantidade = null;
+    window.scrollTo({ top: 0 });
   }
 
-  const itensDoGrupo = $derived(grupoAtual === "EPI" ? itensEpi : itensEpc);
-  const restantesDoGrupo = $derived(
-    grupoAtual === "EPI"
-      ? itensEpi.filter((item) => !escolhasEpi[pessoaMostrada]?.[item.id]).length
-      : itensEpc.filter((item) => !escolhas[item.id]).length,
-  );
-
-  function itensDoTipo(grupo: "EPI" | "EPC"): number {
-    return grupo === "EPI" ? itensEpi.length : itensEpc.length;
-  }
-
-  // Sem colaboradores ainda, o total de EPI mostra o de uma pessoa (e não "0/0"); com eles, vira itens vezes pessoas.
-  function totalDoGrupo(grupo: "EPI" | "EPC"): number {
-    return grupo === "EPI" ? Math.max(colaboradoresValidos.length, 1) * itensEpi.length : itensEpc.length;
-  }
-
-  function respondidosDoGrupo(grupo: "EPI" | "EPC"): number {
-    return grupo === "EPI" ? respondidosEpi : respondidosEpc;
-  }
-
-  // Situação mostrada para um item: a da pessoa atual (EPI) ou a da equipe (EPC).
-  function escolhaDo(item: ItemCampo): Escolha | undefined {
-    if (item.grupo === "EPI") {
-      const situacao = escolhasEpi[pessoaMostrada]?.[item.id];
-      return situacao ? { situacao, quantidade: 1, observacao: "" } : undefined;
-    }
-    return escolhas[item.id];
+  // Volta à escolha de EPI ou EPC. O que já foi digitado (equipe, nomes) fica; as respostas do checklist saem.
+  function voltarParaEscolha() {
+    const temResposta = Object.keys(escolhas).length > 0;
+    if (temResposta && !confirm("Voltar à escolha? As respostas do checklist serão descartadas.")) return;
+    escolhas = {};
+    antesDaMarcacao = null;
+    caixaQuantidade = null;
+    modo = null;
   }
 
   const podeEnviar = $derived(
-    prefixoNormalizado.length > 0 &&
+    modo !== null &&
+      prefixoNormalizado.length > 0 &&
       prefixoNormalizado.length <= 20 &&
       Boolean(tipoId) &&
       Boolean(processoDaBlitz) &&
       nomesDaBlitz.length > 0 &&
-      itensNoEscopo > 0 &&
+      itensDoModo.length > 0 &&
       faltam === 0 &&
       inspetorValido &&
       fotos.length >= FOTOS_MINIMO &&
@@ -257,10 +233,10 @@
     faltando.length === 0 ? "Pronto para registrar" : `Falta: ${faltando.join(", ")}`,
   );
   // Respostas de antes de "Marcar restantes como OK", para desfazer até a próxima ação.
-  let antesDaMarcacao = $state<{
-    escolhas: Record<number, Escolha>;
-    escolhasEpi: Record<string, Record<number, Situacao>>;
-  } | null>(null);
+  let antesDaMarcacao = $state<Record<number, Escolha> | null>(null);
+
+  // Troca ou Faltante de um item com mais de uma unidade exigida: o modal pergunta quantas.
+  let caixaQuantidade = $state<{ item: ItemCampo; situacao: "nao_ok" | "faltante"; quantidade: number } | null>(null);
 
   function nomeTipo(id: string | null): string {
     if (!id) return "Sem tipo";
@@ -289,118 +265,82 @@
     return situacao === "nao_ok" ? "troca" : situacao;
   }
 
-  // Caixa para escolher quem está com o EPI faltando ou com troca. Quem não for marcado fica OK.
-  let caixaEpi = $state<{ item: ItemCampo; situacao: "nao_ok" | "faltante"; selecionadas: string[] } | null>(null);
-
-  function abrirCaixaEpi(item: ItemCampo, situacao: "nao_ok" | "faltante") {
-    const selecionadas = colaboradoresValidos.filter((nome) => escolhasEpi[nome]?.[item.id] === situacao);
-    caixaEpi = { item, situacao, selecionadas };
-  }
-
-  function alternarPessoaCaixa(nome: string) {
-    if (!caixaEpi) return;
-    const selecionadas = caixaEpi.selecionadas.includes(nome)
-      ? caixaEpi.selecionadas.filter((n) => n !== nome)
-      : [...caixaEpi.selecionadas, nome];
-    caixaEpi = { ...caixaEpi, selecionadas };
-  }
-
-  function confirmarCaixaEpi() {
-    if (!caixaEpi) return;
-    const { item, situacao, selecionadas } = caixaEpi;
-    const novas = { ...escolhasEpi };
-    for (const nome of colaboradoresValidos) {
-      novas[nome] = { ...novas[nome], [item.id]: selecionadas.includes(nome) ? situacao : "ok" };
-    }
-    escolhasEpi = novas;
-    antesDaMarcacao = null;
-    caixaEpi = null;
-  }
-
   function escolher(item: ItemCampo, situacao: Situacao) {
     antesDaMarcacao = null;
-    if (item.grupo === "EPI") {
-      if (situacao !== "ok") {
-        if (colaboradoresValidos.length === 0) return;
-        abrirCaixaEpi(item, situacao);
-        return;
-      }
-      const nome = pessoaMostrada;
-      if (!nome) return;
-      escolhasEpi = { ...escolhasEpi, [nome]: { ...escolhasEpi[nome], [item.id]: situacao } };
-      return;
-    }
     const atual = escolhas[item.id];
     const exigida = exigidaDe(item);
-    const quantidade = Math.min(Math.max(atual?.quantidade ?? 1, 1), exigida);
-    escolhas[item.id] = {
-      situacao,
-      quantidade: situacao === "ok" ? 1 : quantidade,
-      observacao: atual?.observacao ?? "",
+    if (situacao !== "ok" && exigida > 1) {
+      const anterior = atual && atual.situacao !== "ok" ? atual.quantidade : 1;
+      caixaQuantidade = { item, situacao, quantidade: Math.min(Math.max(anterior, 1), exigida) };
+      return;
+    }
+    escolhas[item.id] = { situacao, quantidade: 1, observacao: atual?.observacao ?? "" };
+  }
+
+  function ajustarQuantidade(delta: number) {
+    if (!caixaQuantidade) return;
+    const exigida = exigidaDe(caixaQuantidade.item);
+    caixaQuantidade = {
+      ...caixaQuantidade,
+      quantidade: Math.min(Math.max(caixaQuantidade.quantidade + delta, 1), exigida),
     };
+  }
+
+  function confirmarQuantidade() {
+    if (!caixaQuantidade) return;
+    const { item, situacao, quantidade } = caixaQuantidade;
+    escolhas[item.id] = { situacao, quantidade, observacao: escolhas[item.id]?.observacao ?? "" };
+    caixaQuantidade = null;
   }
 
   // Contagem das situações escolhidas, para a mensagem de sucesso: "12 OK, 2 Troca, 1 Faltante".
   function resumoDasEscolhas(): string {
     const contagem = { ok: 0, nao_ok: 0, faltante: 0 };
-    for (const item of incluiEpc ? itensEpc : []) {
+    for (const item of itensDoModo) {
       const escolha = escolhas[item.id];
       if (escolha) contagem[escolha.situacao]++;
     }
-    for (const nome of incluiEpi ? colaboradoresValidos : []) {
-      for (const item of itensEpi) {
-        const situacao = escolhasEpi[nome]?.[item.id];
-        if (situacao) contagem[situacao]++;
-      }
-    }
     return `${contagem.ok} OK, ${contagem.nao_ok} Troca, ${contagem.faltante} Faltante`;
-  }
-
-  function ajustar(item: ItemCampo, delta: number) {
-    antesDaMarcacao = null;
-    const atual = escolhas[item.id];
-    if (!atual || atual.situacao === "ok") return;
-    atual.quantidade = Math.min(Math.max(atual.quantidade + delta, 1), exigidaDe(item));
   }
 
   // Marca como OK só os itens ainda sem resposta, depois de confirmar a quantidade.
   // Os que já têm situação não são alterados. Um desfazer fica disponível até a próxima ação.
   function marcarRestantesOk() {
-    const restantes = restantesDoGrupo;
-    if (restantes === 0) return;
-    const alvo = grupoAtual === "EPI" ? `de EPI de ${pessoaMostrada}` : "de EPC";
-    if (!confirm(`Marcar ${restantes} ${restantes === 1 ? "item" : "itens"} ${alvo} como OK?`)) return;
-    const anteriores = {
-      escolhas: $state.snapshot(escolhas) as Record<number, Escolha>,
-      escolhasEpi: $state.snapshot(escolhasEpi) as Record<string, Record<number, Situacao>>,
-    };
-    for (const item of itensDoGrupo) {
-      if (!escolhaDo(item)) escolher(item, "ok");
+    if (faltam === 0) return;
+    const alvo = modo === "epi" ? `de EPI de ${pessoaNormalizada || "colaborador"}` : "de EPC";
+    if (!confirm(`Marcar ${faltam} ${faltam === 1 ? "item" : "itens"} ${alvo} como OK?`)) return;
+    const anteriores = $state.snapshot(escolhas) as Record<number, Escolha>;
+    for (const item of itensDoModo) {
+      if (!escolhas[item.id]) escolher(item, "ok");
     }
     antesDaMarcacao = anteriores;
   }
 
   function desfazerMarcacao() {
     if (!antesDaMarcacao) return;
-    escolhas = antesDaMarcacao.escolhas;
-    escolhasEpi = antesDaMarcacao.escolhasEpi;
+    escolhas = antesDaMarcacao;
     antesDaMarcacao = null;
   }
 
+  // Depois de registrar. No EPI individual a equipe fica e só o colaborador muda, para a próxima pessoa; no EPC
+  // volta tudo à escolha de EPI ou EPC.
   function limparFormulario() {
+    escolhas = {};
+    antesDaMarcacao = null;
+    caixaQuantidade = null;
+    // O nome do inspetor fica: a próxima equipe costuma ser inspecionada por quem acabou de registrar.
+    limparFotos();
+    if (modo === "epi") {
+      pessoa = "";
+      return;
+    }
     prefixo = "";
     tipoEscolhido = "";
     processoEscolhido = "";
     colaboradores = [""];
     encarregado = "";
-    escolhas = {};
-    escolhasEpi = {};
-    pessoaAtual = "";
-    antesDaMarcacao = null;
-    escopo = "todos";
-    grupoAtual = "EPI";
-    // O nome do inspetor fica: a próxima equipe costuma ser inspecionada por quem acabou de registrar.
-    limparFotos();
+    pessoa = "";
+    modo = null;
   }
 
   async function carregarEquipes() {
@@ -539,14 +479,18 @@
       itens: incluiEpc
         ? itensEpc.map((item) => paraEnvio(item)).filter((item): item is NovoItemBlitz => item !== null)
         : [],
+      // EPI individual: as respostas do colaborador. A quantidade vai sempre nas situações Troca e Faltante.
       pessoas: incluiEpi
-        ? colaboradoresValidos.flatMap((nome) =>
-            itensEpi.map((item) => ({
-              colaborador: nome,
+        ? itensEpi.map((item) => {
+            const escolha = escolhas[item.id];
+            const situacao = situacaoEpi(escolha?.situacao ?? "faltante");
+            return {
+              colaborador: pessoaNormalizada,
               itemId: item.id,
-              status: situacaoEpi(escolhasEpi[nome]?.[item.id] ?? "faltante"),
-            })),
-          )
+              status: situacao,
+              ...(situacao === "ok" ? {} : { quantidade: escolha?.quantidade ?? 1 }),
+            };
+          })
         : [],
     };
 
@@ -597,11 +541,14 @@
   // com blitz em andamento, mostra um aviso e deixa o encarregado terminar antes.
   let versaoNova = $state(false);
   const formularioVazio = $derived(
-    prefixo.trim() === "" && encarregado.trim() === "" && colaboradores.every((nome) => nome.trim() === ""),
+    prefixo.trim() === "" &&
+      encarregado.trim() === "" &&
+      pessoa.trim() === "" &&
+      colaboradores.every((nome) => nome.trim() === ""),
   );
 
   $effect(() => {
-    if (!versaoNova || !formularioVazio || enviando || caixaEpi) return;
+    if (!versaoNova || !formularioVazio || enviando || caixaQuantidade) return;
     // Espera o aviso de "blitz registrada" aparecer antes de recarregar.
     const espera = setTimeout(() => location.reload(), 5000);
     return () => clearTimeout(espera);
@@ -638,7 +585,7 @@
     carregarMateriais();
   }}
   onkeydown={(evento) => {
-    if (evento.key === "Escape" && caixaEpi) caixaEpi = null;
+    if (evento.key === "Escape" && caixaQuantidade) caixaQuantidade = null;
   }}
 />
 
@@ -699,6 +646,26 @@
     </section>
   {/if}
 
+  {#if modo === null}
+    <section class="painel escolha-modo" aria-labelledby="titulo-modo">
+      <div class="cabecalho-painel">
+        <div>
+          <h2 id="titulo-modo">Nova blitz</h2>
+          <p>O que você vai verificar agora?</p>
+        </div>
+      </div>
+      <div class="opcoes-modo">
+        <button type="button" class="opcao-modo" onclick={() => escolherModo("epi")}>
+          <strong>EPI</strong>
+          <span>Individual: um colaborador de cada vez. A equipe é informada junto com o nome da pessoa.</span>
+        </button>
+        <button type="button" class="opcao-modo" onclick={() => escolherModo("epc")}>
+          <strong>EPC</strong>
+          <span>Da equipe: os materiais da equipe e o nome dos membros.</span>
+        </button>
+      </div>
+    </section>
+  {:else}
   <form
     class="painel formulario"
     novalidate
@@ -709,9 +676,16 @@
   >
     <div class="cabecalho-painel">
       <div>
-        <h2>Nova blitz</h2>
-        <p>Confira cada material exigido para a equipe e marque a situação de todos.</p>
+        <h2>Nova blitz <span class="chip" class:chip-epi={modo === "epi"} class:chip-epc={modo === "epc"}>{modo === "epi" ? "EPI" : "EPC"}</span></h2>
+        <p>
+          {#if modo === "epi"}
+            Confira os EPIs do colaborador e marque a situação de cada um.
+          {:else}
+            Confira cada material exigido para a equipe e marque a situação de todos.
+          {/if}
+        </p>
       </div>
+      <button type="button" class="botao-secundario" onclick={voltarParaEscolha}>Trocar</button>
     </div>
 
     <label class="rotulo">
@@ -773,8 +747,29 @@
       </label>
     {/if}
 
-    {#if porEncarregado}
-      <!-- GOMAN, só EPC: o encarregado no lugar da lista de colaboradores -->
+    {#if modo === "epi"}
+      <!-- EPI individual: uma pessoa por blitz; a equipe fica para a próxima -->
+      <div class="bloco-colaboradores">
+        <span class="rotulo-texto">Colaborador</span>
+        <div class="linha-colaborador">
+          <BuscaColaborador id="colaborador-epi" rotulo="Nome do colaborador" {sugestoes} bind:valor={pessoa} />
+          {#if pessoaValida && !sugestoes.includes(pessoaNormalizada)}
+            <div class="acoes-colaborador">
+              <button
+                type="button"
+                class="botao-secundario"
+                disabled={solicitando}
+                onclick={() => solicitarCadastro(pessoaNormalizada)}
+              >
+                Solicitar cadastro
+              </button>
+            </div>
+          {/if}
+        </div>
+        <p class="nota">Cada colaborador é uma blitz. Depois de registrar, a equipe continua preenchida para o próximo.</p>
+      </div>
+    {:else if porEncarregado}
+      <!-- GOMAN, EPC: o encarregado no lugar da lista de colaboradores -->
       <div class="bloco-colaboradores">
         <span class="rotulo-texto">Encarregado da equipe</span>
         <div class="linha-colaborador">
@@ -792,10 +787,7 @@
             </div>
           {/if}
         </div>
-        <p class="nota">
-          Checklist só do EPC na GOMAN: informe o encarregado. Os colaboradores só são pedidos quando o EPI entra na
-          blitz.
-        </p>
+        <p class="nota">Checklist de EPC na GOMAN: informe o encarregado da equipe.</p>
       </div>
     {:else}
     <div class="bloco-colaboradores">
@@ -838,95 +830,16 @@
           Adicionar colaborador
         </button>
       {/if}
-      {#if processoDaBlitz === PROCESSO_DO_ENCARREGADO && tipoId}
-        <p class="nota">Vai fazer só o checklist do EPC? Escolha "EPC" em "O que verificar" e informe o encarregado.</p>
-      {/if}
     </div>
     {/if}
 
     {#if tipoId}
-      {#if itensEpi.length > 0 && itensEpc.length > 0}
-        <fieldset class="escopo">
-          <legend>O que verificar nesta blitz</legend>
-          <div class="escopo-opcoes" role="radiogroup" aria-label="O que verificar nesta blitz">
-            {#each ESCOPOS as opcao (opcao)}
-              <label class="escopo-opcao" class:ativo={escopo === opcao}>
-                <input
-                  type="radio"
-                  name="escopo-blitz"
-                  value={opcao}
-                  checked={escopo === opcao}
-                  onchange={() => escolherEscopo(opcao)}
-                />
-                {opcao === "todos" ? ROTULO_ESCOPO.todos : opcao.toUpperCase()}
-              </label>
-            {/each}
-          </div>
-          {#if escopo !== "todos"}
-            <p class="nota">
-              Esta blitz registra só o {escopo === "epi" ? "EPI" : "EPC"}. O {escopo === "epi" ? "EPC" : "EPI"} não entra.
-            </p>
-          {/if}
-        </fieldset>
-      {/if}
-
-      <div class="grupos" role="tablist" aria-label="Grupo de materiais">
-        {#each GRUPOS as grupo (grupo)}
-          {#if itensDoTipo(grupo) > 0 && (grupo === "EPI" ? incluiEpi : incluiEpc)}
-            <button
-              type="button"
-              role="tab"
-              class="grupo"
-              class:ativo={grupoAtual === grupo}
-              aria-selected={grupoAtual === grupo}
-              onclick={() => (grupoAtual = grupo)}
-            >
-              {grupo}
-              <span class="codigo">{respondidosDoGrupo(grupo)}/{totalDoGrupo(grupo)}</span>
-            </button>
-          {/if}
-        {/each}
-      </div>
-
-      {#if grupoAtual === "EPI"}
-        {#if colaboradoresValidos.length > 0}
-          <div class="pessoas" role="tablist" aria-label="Colaboradores">
-            {#each colaboradoresValidos as nome (nome)}
-              <button
-                type="button"
-                role="tab"
-                class="pessoa"
-                class:ativo={pessoaMostrada === nome}
-                aria-selected={pessoaMostrada === nome}
-                onclick={() => (pessoaAtual = nome)}
-              >
-                <span class="pessoa-nome">{nome}</span>
-                <span class="codigo">{respondidosEpiDe(nome)}/{itensEpi.length}</span>
-              </button>
-            {/each}
-          </div>
-        {/if}
-      {/if}
-
       <div class="progresso">
         <span class="texto-suave">
-          {#if grupoAtual === "EPI" && !pessoaMostrada}
-            EPI de cada colaborador: informe os colaboradores acima.
-          {:else}
-            {#if grupoAtual === "EPI"}
-              EPI de {pessoaMostrada}:
-            {:else}
-              EPC:
-            {/if}
-            <span class="codigo">{grupoAtual === "EPI" ? respondidosEpiDe(pessoaMostrada) : respondidosEpc}/{itensDoGrupo.length}</span> respondidos
-          {/if}
+          {modo === "epi" ? "EPI" : "EPC"}:
+          <span class="codigo">{respondidos}/{itensDoModo.length}</span> respondidos
         </span>
-        <button
-          type="button"
-          class="botao-secundario"
-          onclick={marcarRestantesOk}
-          disabled={restantesDoGrupo === 0 || (grupoAtual === "EPI" && !pessoaMostrada)}
-        >
+        <button type="button" class="botao-secundario" onclick={marcarRestantesOk} disabled={faltam === 0}>
           Marcar restantes como OK
         </button>
       </div>
@@ -951,20 +864,17 @@
       {/if}
 
       <ol class="checklist">
-        {#if grupoAtual === "EPI" && colaboradoresValidos.length === 0}
-          <li class="texto-suave">Informe os colaboradores da equipe para marcar os EPIs de cada um.</li>
-        {/if}
-        {#each itensDoGrupo as item (item.id)}
-          {@const escolha = escolhaDo(item)}
+        {#each itensDoModo as item (item.id)}
+          {@const escolha = escolhas[item.id]}
           {@const exigida = exigidaDe(item)}
           <li class="etiqueta item">
             <div class="item-topo">
-              <span class="numero codigo">{String(itens.indexOf(item) + 1).padStart(2, "0")}</span>
+              <span class="numero codigo">{String(itensDoModo.indexOf(item) + 1).padStart(2, "0")}</span>
               <div class="item-texto">
                 <span class="item-descricao">{item.descricao}</span>
                 <span class="item-meta">
                   <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>{item.grupo}</span>
-                  <span>Exigidos: <strong class="codigo">{exigida}</strong></span>
+                  <span>Exigidos{modo === "epi" ? " por colaborador" : ""}: <strong class="codigo">{exigida}</strong></span>
                 </span>
               </div>
             </div>
@@ -984,17 +894,12 @@
               {/each}
             </div>
 
-            {#if escolha && escolha.situacao !== "ok" && exigida > 1 && item.grupo === "EPC"}
-              <div class="quantidade-situacao">
-                <span class="rotulo-texto">
-                  {escolha.situacao === "faltante" ? "Quantos faltam" : "Quantas com troca"}
-                </span>
-                <div class="stepper" role="group" aria-label="Quantidade">
-                  <button type="button" onclick={() => ajustar(item, -1)} disabled={escolha.quantidade <= 1} aria-label="Diminuir quantidade">−</button>
-                  <span class="quantidade-valor codigo" aria-live="polite">{escolha.quantidade}</span>
-                  <button type="button" onclick={() => ajustar(item, 1)} disabled={escolha.quantidade >= exigida} aria-label="Aumentar quantidade">+</button>
-                </div>
-              </div>
+            {#if escolha && escolha.situacao !== "ok" && exigida > 1}
+              <p class="quantidade-resumo">
+                {escolha.situacao === "faltante" ? "Faltam" : "Com troca"}:
+                <strong class="codigo">{escolha.quantidade}</strong> de {exigida}
+                <span class="texto-suave">· toque em {escolha.situacao === "faltante" ? "Faltante" : "Troca"} para alterar</span>
+              </p>
             {/if}
 
             {#if escolha && escolha.situacao !== "ok" && item.grupo === "EPC"}
@@ -1008,7 +913,9 @@
             {/if}
           </li>
         {:else}
-          <li class="texto-suave">Nenhum material exigido para este tipo de equipe.</li>
+          <li class="texto-suave">
+            Nenhum {modo === "epi" ? "EPI" : "EPC"} exigido para este tipo de equipe.
+          </li>
         {/each}
       </ol>
     {:else}
@@ -1018,7 +925,7 @@
     <section class="evidencia" aria-labelledby="evidencia-titulo">
       <h3 id="evidencia-titulo">Evidência da inspeção</h3>
       <p class="texto-suave">
-        Ao terminar, tire de {FOTOS_MINIMO} a {FOTOS_MAXIMO} fotos da equipe e dos materiais.
+        Ao terminar, tire de {FOTOS_MINIMO} a {FOTOS_MAXIMO} fotos {modo === "epi" ? "do colaborador e dos EPIs" : "da equipe e dos materiais"}.
       </p>
       {#if fotos.length > 0}
         <ul class="fotos">
@@ -1062,41 +969,35 @@
       </button>
     </div>
   </form>
+  {/if}
 </main>
 
-{#if caixaEpi}
-  <div class="caixa-fundo" role="presentation" onclick={() => (caixaEpi = null)}></div>
+{#if caixaQuantidade}
+  {@const exigida = exigidaDe(caixaQuantidade.item)}
+  <div class="caixa-fundo" role="presentation" onclick={() => (caixaQuantidade = null)}></div>
   <div
     class="caixa-epi"
     role="dialog"
     aria-modal="true"
-    aria-labelledby="caixa-epi-titulo"
+    aria-labelledby="caixa-quantidade-titulo"
     tabindex="-1"
     onkeydown={(evento) => {
-      if (evento.key === "Escape") caixaEpi = null;
+      if (evento.key === "Escape") caixaQuantidade = null;
     }}
   >
-    <h3 id="caixa-epi-titulo">
-      Quem está com {caixaEpi.situacao === "faltante" ? "falta" : "troca"} de {caixaEpi.item.descricao}?
+    <h3 id="caixa-quantidade-titulo">
+      {caixaQuantidade.situacao === "faltante" ? "Quantos faltam" : "Quantos com troca"}:
+      {caixaQuantidade.item.descricao}?
     </h3>
-    <p class="texto-suave">Quem não for marcado fica OK.</p>
-    <ul class="caixa-lista">
-      {#each colaboradoresValidos as nome (nome)}
-        <li>
-          <label class="caixa-opcao">
-            <input
-              type="checkbox"
-              checked={caixaEpi.selecionadas.includes(nome)}
-              onchange={() => alternarPessoaCaixa(nome)}
-            />
-            <span>{nome}</span>
-          </label>
-        </li>
-      {/each}
-    </ul>
+    <p class="texto-suave">Exigidos{modo === "epi" ? " por colaborador" : ""}: {exigida}.</p>
+    <div class="stepper" role="group" aria-label="Quantidade">
+      <button type="button" onclick={() => ajustarQuantidade(-1)} disabled={caixaQuantidade.quantidade <= 1} aria-label="Diminuir quantidade">−</button>
+      <span class="quantidade-valor codigo" aria-live="polite">{caixaQuantidade.quantidade}</span>
+      <button type="button" onclick={() => ajustarQuantidade(1)} disabled={caixaQuantidade.quantidade >= exigida} aria-label="Aumentar quantidade">+</button>
+    </div>
     <div class="caixa-acoes">
-      <button type="button" class="botao-secundario" onclick={() => (caixaEpi = null)}>Cancelar</button>
-      <button type="button" class="botao" onclick={confirmarCaixaEpi}>Confirmar</button>
+      <button type="button" class="botao-secundario" onclick={() => (caixaQuantidade = null)}>Cancelar</button>
+      <button type="button" class="botao" onclick={confirmarQuantidade}>Confirmar</button>
     </div>
   </div>
 {/if}
@@ -1184,71 +1085,58 @@
     margin: 0;
   }
 
-  /* Escolha do que verificar: três opções lado a lado, no mesmo desenho das abas de EPI e EPC */
-  .escopo {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    min-width: 0;
-  }
-
-  .escopo legend {
-    padding: 0;
-    margin-bottom: 8px;
-    font-family: var(--fonte-titulo);
-    font-size: 0.92rem;
-    font-weight: 600;
-    letter-spacing: 0.03em;
-    text-transform: uppercase;
-    color: var(--tinta-suave);
-  }
-
-  .escopo-opcoes {
+  /* Primeira tela da blitz: EPI ou EPC, dois botões grandes um sobre o outro */
+  .opcoes-modo {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    gap: 12px;
   }
 
-  .escopo-opcao {
-    position: relative;
+  .opcao-modo {
     display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 48px;
-    padding: 0 8px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-height: 96px;
+    padding: 16px;
     background: var(--superficie-elevada);
     border: 1px solid var(--borda-forte);
     border-radius: var(--raio-etiqueta);
     color: var(--tinta);
-    font-family: var(--fonte-titulo);
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    text-align: center;
+    text-align: left;
     cursor: pointer;
-    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+    transition: background-color 160ms ease, border-color 160ms ease;
   }
 
-  .escopo-opcao.ativo {
-    background: var(--primaria);
+  .opcao-modo:hover,
+  .opcao-modo:focus-visible {
     border-color: var(--primaria);
-    color: var(--primaria-tinta);
+    background: var(--primaria-suave);
   }
 
-  .escopo-opcao input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    cursor: pointer;
+  .opcao-modo strong {
+    font-family: var(--fonte-titulo);
+    font-size: 1.6rem;
+    letter-spacing: 0.06em;
   }
 
-  .escopo-opcao:focus-within {
-    outline: 2px solid var(--primaria);
-    outline-offset: 2px;
+  .opcao-modo span {
+    color: var(--tinta-suave);
+    font-size: 0.95rem;
   }
 
-  .escopo .nota {
-    margin: 8px 0 0;
+  .cabecalho-painel h2 .chip {
+    vertical-align: middle;
+  }
+
+  .quantidade-resumo {
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  /* Contador dentro do modal de quantidade */
+  .caixa-epi .stepper {
+    margin: 12px 0;
+    max-width: none;
   }
 
   .aviso-versao {
@@ -1327,8 +1215,7 @@
   }
 
   .bloco-colaboradores,
-  .progresso,
-  .quantidade-situacao {
+  .progresso {
     display: flex;
     flex-direction: column;
     gap: 8px;

@@ -27,6 +27,7 @@ import type {
   PessoaPendente,
   RankingEquipe,
   RankingItem,
+  SituacaoEpi,
   StatusItem,
   UsuarioGerenciado,
 } from "../src/lib/tipos";
@@ -753,23 +754,38 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   }
 
   // EPI por colaborador (blitz do app de campo): quem está com Troca ou Faltante em cada item.
-  type LinhaPessoaBlitz = { blitz_id: number; item_id: number; colaborador: string; status: "troca" | "faltante" };
-  const { data: pessoasEpi, error: erroPessoas } = await lerTodas<LinhaPessoaBlitz>((de, ate) =>
-    db
-      .from("blitz_epi_pessoas")
-      .select("id, blitz_id, item_id, colaborador, status")
-      .in("blitz_id", idsBlitz)
-      .neq("status", "ok")
-      .order("id")
-      .range(de, ate),
-  );
-  if (erroPessoas) throw erroPessoas;
+  type LinhaPessoaBlitz = {
+    blitz_id: number;
+    item_id: number;
+    colaborador: string;
+    status: "troca" | "faltante";
+    quantidade?: number;
+  };
+  const lerPessoas = (colunas: string) =>
+    lerTodas<LinhaPessoaBlitz>((de, ate) =>
+      db
+        .from("blitz_epi_pessoas")
+        .select(colunas)
+        .in("blitz_id", idsBlitz)
+        .neq("status", "ok")
+        .order("id")
+        .range(de, ate),
+    );
+  // Sem a migração da quantidade a coluna não existe: lê sem ela e cada pendência vale 1 unidade.
+  let leituraPessoas = await lerPessoas("id, blitz_id, item_id, colaborador, status, quantidade");
+  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas("id, blitz_id, item_id, colaborador, status");
+  if (leituraPessoas.error) throw leituraPessoas.error;
+  const pessoasEpi = leituraPessoas.data;
 
   const pessoasPorItem = new Map<string, PessoaPendente[]>();
   for (const linha of pessoasEpi) {
     const chave = `${linha.blitz_id}:${linha.item_id}`;
     const lista = pessoasPorItem.get(chave) ?? [];
-    lista.push({ colaborador: linha.colaborador, status: linha.status });
+    lista.push({
+      colaborador: linha.colaborador,
+      status: linha.status,
+      ...(linha.quantidade && linha.quantidade > 1 ? { quantidade: linha.quantidade } : {}),
+    });
     pessoasPorItem.set(chave, lista);
   }
 
@@ -939,14 +955,16 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
   }
 
   // Totais de EPI derivados do detalhe por pessoa: encontrado = presente (OK ou Troca), defeito = Troca.
-  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo);
+  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo, tipoId);
+  // A quantidade é por colaborador (de 1 até o exigido por pessoa). Sem ela (app antigo no celular), vale o exigido todo.
   const itensEpi = doTipo
     .filter((item) => item.grupo === "EPI" && pessoas.some((p) => p.itemId === item.id))
     .map((item) => {
-      const quantidade = item.quantidades[tipoId] ?? 0;
-      const presentes = pessoas.filter((p) => p.itemId === item.id && p.status !== "faltante").length;
-      const trocas = pessoas.filter((p) => p.itemId === item.id && p.status === "troca").length;
-      return { itemId: item.id, encontrada: quantidade * presentes, naoConforme: quantidade * trocas };
+      const exigida = item.quantidades[tipoId] ?? 0;
+      const dele = pessoas.filter((p) => p.itemId === item.id);
+      const somar = (status: SituacaoEpi) =>
+        dele.filter((p) => p.status === status).reduce((soma, p) => soma + (p.quantidade ?? exigida), 0);
+      return { itemId: item.id, encontrada: exigida * dele.length - somar("faltante"), naoConforme: somar("troca") };
     });
   return { ...base, itens: [...itensEnviados, ...itensEpi], pessoas };
 }
@@ -957,8 +975,10 @@ function validarPessoas(
   colaboradores: string[],
   doTipo: ItemCatalogo[],
   exigidosDoTipo: ItemCatalogo[],
+  tipoId: string,
 ): PessoaItem[] {
   if (!Array.isArray(bruto)) throw new ErroValidacao("Detalhe de EPI inválido.");
+  const porId = new Map(doTipo.map((item) => [item.id, item]));
   const epis = new Set(doTipo.filter((item) => item.grupo === "EPI").map((item) => item.id));
   const episExigidos = new Set(exigidosDoTipo.filter((item) => item.grupo === "EPI").map((item) => item.id));
   const nomes = new Set(colaboradores);
@@ -978,7 +998,17 @@ function validarPessoas(
     const chave = `${colaborador}|${itemId}`;
     if (vistos.has(chave)) throw new ErroValidacao("Um EPI foi informado mais de uma vez para o mesmo colaborador.");
     vistos.add(chave);
-    pessoas.push({ colaborador, itemId, status });
+    // Quantas unidades estão em Troca ou Faltante: de 1 até o exigido por pessoa. Em OK não há o que contar.
+    let quantidade: number | undefined;
+    if (status !== "ok" && registro.quantidade !== undefined) {
+      const maxima = Math.max(porId.get(itemId)?.quantidades[tipoId] ?? 1, 1);
+      const informada = registro.quantidade;
+      if (typeof informada !== "number" || !Number.isInteger(informada) || informada < 1 || informada > maxima) {
+        throw new ErroValidacao(`Quantidade inválida para o item ${itemId}: use de 1 a ${maxima}.`);
+      }
+      quantidade = informada;
+    }
+    pessoas.push(quantidade === undefined ? { colaborador, itemId, status } : { colaborador, itemId, status, quantidade });
   }
   const faltando = [...nomes].flatMap((nome) => [...episExigidos].filter((id) => !vistos.has(`${nome}|${id}`)));
   if (faltando.length > 0) {
@@ -986,6 +1016,9 @@ function validarPessoas(
   }
   return pessoas;
 }
+
+const MENSAGEM_SEM_MIGRACAO_QUANTIDADE =
+  "A quantidade de EPI por colaborador ainda não está ativa no banco. Rode a migração 20261222100000_epi_quantidade.sql no Supabase.";
 
 const BUCKET_EVIDENCIAS = "evidencias";
 const MENSAGEM_SEM_MIGRACAO_FOTOS =
@@ -1057,6 +1090,14 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
     await conferirFotos(blitz.fotos ?? []);
   }
 
+  // Quantidade de EPI por colaborador (só acima de 1, que é o padrão da coluna): confere a coluna antes de gravar.
+  const comQuantidade = (blitz.pessoas ?? []).filter((p) => (p.quantidade ?? 1) > 1);
+  if (comQuantidade.length > 0) {
+    const sonda = await db.from("blitz_epi_pessoas").select("quantidade").limit(1);
+    if (colunaAusente(sonda.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO_QUANTIDADE, 503);
+    if (sonda.error) throw sonda.error;
+  }
+
   // A função do banco grava equipe (se for nova), blitz e itens numa única transação.
   const { data, error } = await db.rpc("registrar_blitz", {
     p_data: blitz.data,
@@ -1098,6 +1139,23 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
   }
 
   const id = Number(data);
+  // Gravada depois do registro, como o inspetor, para não mexer na função do banco; repetir é seguro.
+  for (let inicio = 0; inicio < comQuantidade.length; inicio += 10) {
+    const resultados = await Promise.all(
+      comQuantidade
+        .slice(inicio, inicio + 10)
+        .map((p) =>
+          db
+            .from("blitz_epi_pessoas")
+            .update({ quantidade: p.quantidade })
+            .eq("blitz_id", id)
+            .eq("colaborador", p.colaborador)
+            .eq("item_id", p.itemId),
+        ),
+    );
+    const falha = resultados.find((resultado) => resultado.error)?.error;
+    if (falha) throw falha;
+  }
   if (blitz.inspetor !== undefined) {
     // Gravado depois do registro para não mexer na função do banco; repetir é seguro (mesmos valores).
     const { error: erroEvidencia } = await db
@@ -1136,6 +1194,7 @@ interface LinhaPessoaPendente {
   item_id: number;
   colaborador: string;
   status: "troca" | "faltante";
+  quantidade?: number;
   resolvido_em: string | null;
   resolvido_por: string | null;
 }
@@ -1155,19 +1214,17 @@ interface LinhaItemPendente {
 // Todas as Trocas e Faltantes já registrados, em aberto ou resolvidos, do mais recente para o mais antigo.
 export async function carregarPendencias(): Promise<Pendencia[]> {
   const catalogo = await obterCatalogo();
-  const pessoas: LinhaPessoaPendente[] = [];
-  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_PENDENCIAS) {
-    const { data, error } = await db
-      .from("blitz_epi_pessoas")
-      .select("id, blitz_id, item_id, colaborador, status, resolvido_em, resolvido_por")
-      .neq("status", "ok")
-      .order("id")
-      .range(inicio, inicio + TAMANHO_PAGINA_PENDENCIAS - 1);
-    if (colunaAusente(error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
-    if (error) throw error;
-    pessoas.push(...(data as LinhaPessoaPendente[]));
-    if (data.length < TAMANHO_PAGINA_PENDENCIAS) break;
-  }
+  const lerPessoas = (colunas: string) =>
+    lerTodas<LinhaPessoaPendente>((de, ate) =>
+      db.from("blitz_epi_pessoas").select(colunas).neq("status", "ok").order("id").range(de, ate),
+    );
+  const colunasPessoa = "id, blitz_id, item_id, colaborador, status, resolvido_em, resolvido_por";
+  // Sem a migração da quantidade a coluna não existe: lê sem ela e cada pendência de EPI vale 1 unidade.
+  let leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade`);
+  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas(colunasPessoa);
+  if (colunaAusente(leituraPessoas.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
+  if (leituraPessoas.error) throw leituraPessoas.error;
+  const pessoas = leituraPessoas.data;
 
   const itens: LinhaItemPendente[] = [];
   for (let inicio = 0; ; inicio += TAMANHO_PAGINA_PENDENCIAS) {
@@ -1245,7 +1302,7 @@ export async function carregarPendencias(): Promise<Pendencia[]> {
       ...base(linha.blitz_id, linha.item_id),
       chave: `epi:${linha.id}`,
       status: linha.status,
-      quantidade: 1,
+      quantidade: Math.max(1, linha.quantidade ?? 1),
       colaborador: linha.colaborador,
       observacao: null,
       resolvidaEm: linha.resolvido_em,
@@ -1465,6 +1522,14 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
     // blitzes chegam em ordem decrescente de data: a primeira é a mais recente
     const lista = porEquipe.get(equipe.prefixo) ?? [];
     const ultima = lista[0];
+    // O EPI é registrado por colaborador, então a equipe pode ter várias blitz no mesmo dia: vale o dia todo.
+    const doUltimoDia = ultima ? lista.filter((blitz) => blitz.data === ultima.data) : [];
+    const escopos = new Set(doUltimoDia.map((blitz) => blitz.escopo));
+    const ultimoEscopo: EscopoBlitz | null = ultima
+      ? escopos.size === 1
+        ? ultima.escopo
+        : "todos"
+      : null;
     return {
       prefixo: equipe.prefixo,
       tipoId: equipe.tipoId,
@@ -1472,8 +1537,8 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
       base: equipe.base,
       blitzes: lista.length,
       ultimaData: ultima?.data ?? null,
-      conforme: ultima ? ultima.conforme : null,
-      ultimoEscopo: ultima ? ultima.escopo : null,
+      conforme: ultima ? doUltimoDia.every((blitz) => blitz.conforme) : null,
+      ultimoEscopo,
     };
   });
 

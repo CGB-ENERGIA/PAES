@@ -129,6 +129,8 @@ export interface PessoaItem {
   colaborador: string;
   itemId: number;
   status: SituacaoEpi;
+  // Unidades em Troca ou Faltante, de 1 até o exigido por pessoa. Sem o campo, vale 1 na pendência.
+  quantidade?: number;
 }
 
 export interface NovaBlitz {
@@ -163,6 +165,7 @@ export interface FotoBlitz {
 export interface PessoaPendente {
   colaborador: string;
   status: "troca" | "faltante";
+  quantidade?: number;
 }
 
 export interface BlitzResumo {

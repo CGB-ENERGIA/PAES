@@ -279,7 +279,7 @@
                                 <li>
                                   <span>{pessoa.colaborador}</span>
                                   <span class="chip" class:chip-atencao={pessoa.status === "troca"} class:chip-falta={pessoa.status === "faltante"}>
-                                    {pessoa.status === "troca" ? "Troca" : "Faltante"}
+                                    {pessoa.status === "troca" ? "Troca" : "Faltante"}{pessoa.quantidade ? ` ×${pessoa.quantidade}` : ""}
                                   </span>
                                 </li>
                               {/each}
