@@ -116,6 +116,10 @@ Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracte
 - Blitz anteriores à exigência aparecem no histórico como "sem fotos".
 - Precisa da migração `supabase/migrations/20261111100000_inspetor_fotos.sql` (colunas `blitzes.inspetor` e `blitzes.fotos` e o bucket `evidencias`). Enquanto ela não roda, a blitz nova é recusada com a instrução de rodar a migração, e o app de campo a mantém na fila.
 
+## Dashboard
+
+Do topo para baixo: a **faixa de indicadores** (pendências em aberto, que leva ao Controle; equipes com todos OK; equipes que participaram; blitzes no mês), depois a coluna principal com os **filtros por processo** (cada um mostra quantas equipes do processo participaram) e a tabela **Equipes que participaram**, ao lado a lista **Itens que mais faltam** (os 8 primeiros, o resto abre sob demanda) e, por fim, as equipes que **não participaram**, por processo. Abaixo de 1100 px a lateral desce para baixo da tabela, e no celular cada equipe vira um cartão.
+
 ## Controle de pendências
 
 A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido (item trocado ou entregue).
