@@ -95,6 +95,7 @@ O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC
 
 - **EPI, individual**: a pessoa informa a equipe e **um colaborador**, e marca os EPIs dele. Cada colaborador é uma blitz; depois de registrar, a equipe continua preenchida para o próximo. O EPC não é aceito.
 - **EPC**: a equipe e o nome dos membros, com o EPC da equipe. O EPI por colaborador não é aceito.
+- **Busca de equipe**: o campo do prefixo ignora espaço, hífen, o "MA-" do começo e o "M" do fim, então "BCB F009", "bcbf009" e "MA-BCB-F009M" acham a mesma equipe.
 - **Quantidade**: ao marcar **Troca** ou **Faltante** num item com mais de uma unidade exigida, um modal pergunta quantas (de 1 até o exigido; no EPI, por colaborador). Item de 1 unidade não pergunta. No EPI a quantidade fica em `blitz_epi_pessoas.quantidade` e entra no valor da pendência (preço × quantidade); a aba Blitzes mostra `×N`.
 - O painel mostra a marca **Só EPI** ou **Só EPC** no histórico de Blitzes e no ranking do Dashboard. No Dashboard, a situação de uma equipe vale para todas as blitz do último dia dela (várias blitz de EPI no mesmo dia contam juntas).
 - **GOMAN, EPC**: em vez da lista de colaboradores, o app pede o **nome do encarregado**, com as mesmas sugestões e o mesmo pedido de cadastro. O nome é gravado como o único nome da blitz (`colaboradores`) e o histórico de Blitzes o mostra como **Encarregado**.

@@ -21,16 +21,30 @@
 
   const consulta = $derived(valor.trim().toUpperCase());
 
-  // Prefixos que começam com o texto digitado vêm antes dos que apenas contêm.
+  // Chave para comparar prefixos sem se prender à forma de escrever: só letras e números, sem o "MA" do começo nem o "M"
+  // do fim. "BCB F009", "bcbf009" e "MA-BCB-F009M" viram a mesma chave ("BCBF009").
+  function chave(texto: string): string {
+    let resultado = texto.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (resultado.length > 2 && resultado.startsWith("MA")) resultado = resultado.slice(2);
+    if (/[0-9]M$/.test(resultado)) resultado = resultado.slice(0, -1);
+    return resultado;
+  }
+
+  const chaveConsulta = $derived(chave(valor));
+
+  // Acha o prefixo escrito como está ou pela chave. Os que começam com o texto vêm antes dos que apenas contêm.
   const sugestoes = $derived(
     equipes
-      .filter((equipe) => equipe.prefixo.includes(consulta))
-      .sort((a, b) => {
-        const inicioA = a.prefixo.startsWith(consulta) ? 0 : 1;
-        const inicioB = b.prefixo.startsWith(consulta) ? 0 : 1;
-        return inicioA - inicioB || a.prefixo.localeCompare(b.prefixo);
+      .map((equipe) => {
+        const chaveEquipe = chave(equipe.prefixo);
+        const comecaCom = equipe.prefixo.startsWith(consulta) || (chaveConsulta !== "" && chaveEquipe.startsWith(chaveConsulta));
+        const contem = equipe.prefixo.includes(consulta) || chaveEquipe.includes(chaveConsulta);
+        return { equipe, comecaCom, contem };
       })
-      .slice(0, LIMITE_SUGESTOES),
+      .filter((item) => item.contem)
+      .sort((a, b) => Number(!a.comecaCom) - Number(!b.comecaCom) || a.equipe.prefixo.localeCompare(b.equipe.prefixo))
+      .slice(0, LIMITE_SUGESTOES)
+      .map((item) => item.equipe),
   );
 
   const indiceAtivo = $derived(Math.min(destacado, Math.max(0, sugestoes.length - 1)));
