@@ -139,8 +139,18 @@
       }),
   );
 
+  // No computador as duas listas ficam lado a lado, com a mesma altura, e rolam por dentro: mostram tudo.
+  // Empilhadas (telas estreitas), cada uma mostra o começo e abre o resto num botão.
+  const larguraDupla = matchMedia("(min-width: 1000px)");
+  let ladoALado = $state(larguraDupla.matches);
+  $effect(() => {
+    const mudou = () => (ladoALado = larguraDupla.matches);
+    larguraDupla.addEventListener("change", mudou);
+    return () => larguraDupla.removeEventListener("change", mudou);
+  });
+
   const LINHAS_INICIAIS = 10;
-  const visiveis = $derived(mostrarTodas ? daLista : daLista.slice(0, LINHAS_INICIAIS));
+  const visiveis = $derived(ladoALado || mostrarTodas ? daLista : daLista.slice(0, LINHAS_INICIAIS));
 
   // Opções dos filtros, com quantas equipes cada uma traria na lista aberta.
   function opcoes(campo: "processo" | "base"): { valor: string; total: number }[] {
@@ -196,7 +206,7 @@
 
   const MATERIAIS_INICIAIS = 8;
   const materiaisVisiveis = $derived(
-    mostrarMateriais ? (dados?.materiais ?? []) : (dados?.materiais ?? []).slice(0, MATERIAIS_INICIAIS),
+    ladoALado || mostrarMateriais ? (dados?.materiais ?? []) : (dados?.materiais ?? []).slice(0, MATERIAIS_INICIAIS),
   );
 
   const situacoes: { valor: Situacao; rotulo: string }[] = [
@@ -390,21 +400,24 @@
             {/if}
           </p>
         {:else}
-          <ul class="linhas">
-            {#each visiveis as equipe (equipe.prefixo)}
-              <li>
-                {#if (equipe.pendenciasAbertas ?? 0) > 0}
-                  <button type="button" class="equipe" onclick={() => abrirControle({ vista: "equipe", chave: equipe.prefixo })}>
-                    {@render conteudoEquipe(equipe)}
-                    {@render seta()}
-                  </button>
-                {:else}
-                  <div class="equipe">{@render conteudoEquipe(equipe)}</div>
-                {/if}
-              </li>
-            {/each}
-          </ul>
-          {#if daLista.length > LINHAS_INICIAIS}
+          <!-- Outra lista ou outro filtro: a rolagem recomeça do topo -->
+          {#key `${situacao}|${processo}|${base}|${termo}`}
+            <ul class="linhas">
+              {#each visiveis as equipe (equipe.prefixo)}
+                <li>
+                  {#if (equipe.pendenciasAbertas ?? 0) > 0}
+                    <button type="button" class="equipe" onclick={() => abrirControle({ vista: "equipe", chave: equipe.prefixo })}>
+                      {@render conteudoEquipe(equipe)}
+                      {@render seta()}
+                    </button>
+                  {:else}
+                    <div class="equipe">{@render conteudoEquipe(equipe)}</div>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/key}
+          {#if !ladoALado && daLista.length > LINHAS_INICIAIS}
             <button type="button" class="ver-mais" aria-expanded={mostrarTodas} onclick={() => (mostrarTodas = !mostrarTodas)}>
               {mostrarTodas ? "Mostrar só as primeiras" : `Mostrar todas as ${inteiro(daLista.length)}`}
             </button>
@@ -436,7 +449,7 @@
               </li>
             {/each}
           </ol>
-          {#if d.materiais.length > MATERIAIS_INICIAIS}
+          {#if !ladoALado && d.materiais.length > MATERIAIS_INICIAIS}
             <button type="button" class="ver-mais" aria-expanded={mostrarMateriais} onclick={() => (mostrarMateriais = !mostrarMateriais)}>
               {mostrarMateriais ? "Mostrar só os primeiros" : `Mostrar todos os ${inteiro(d.materiais.length)}`}
             </button>
@@ -840,6 +853,35 @@
     .resumo,
     .corpo {
       grid-template-columns: minmax(0, 1fr) 400px;
+    }
+
+    /* Os dois painéis dividem as mesmas duas linhas (título e lista), então começam e terminam juntos */
+    .corpo {
+      grid-template-rows: auto minmax(0, 1fr);
+      row-gap: 0;
+      align-items: stretch;
+      height: clamp(520px, calc(100dvh - 140px), 900px);
+    }
+
+    .corpo > .cartao {
+      display: grid;
+      grid-row: span 2;
+      grid-template-rows: subgrid;
+      overflow: hidden;
+    }
+
+    .corpo .cartao-topo {
+      align-content: flex-start;
+    }
+
+    .corpo .linhas {
+      overflow-y: auto;
+      border-top: 1px solid var(--borda);
+      scrollbar-width: thin;
+    }
+
+    .corpo .linhas > li:first-child {
+      border-top: 0;
     }
   }
 

@@ -126,6 +126,8 @@ A página responde a quatro perguntas, nesta ordem, e cada bloco diz se fala **d
 - **Equipes do mês**: toda equipe está em **Com pendência**, **Em dia** ou **Sem blitz**, então as três somam o cadastro. "Com pendência" e "Em dia" valem pelo que o Controle diz agora, e não só pela última blitz. Sem blitz mostra primeiro as nunca inspecionadas e depois as mais antigas. Há busca e filtros de processo e base; a equipe com algo em aberto leva direto a ela no Controle.
 - **O que mais falta agora**: os materiais com mais itens em aberto, de todos os meses. Cada um abre no Controle a lista de quem precisa dele.
 
+No computador as duas listas ficam lado a lado com a mesma altura e rolam por dentro. Em telas estreitas elas se empilham, e um botão mostra o resto de cada uma.
+
 ## Controle de pendências
 
 A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido (item trocado ou entregue).
