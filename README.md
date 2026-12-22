@@ -125,6 +125,7 @@ Do topo para baixo: a **faixa de indicadores** (pendências em aberto, que leva 
 
 A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido (item trocado ou entregue).
 
+- A página começa por uma **faixa de totais** (em aberto, valor em aberto, Faltante, Troca e Resolvidas, com os valores em R$), que segue os filtros e vale para a lista de equipes e, dentro de uma equipe, para os membros. Depois vêm os filtros, num bloco, e a lista, em linhas separadas por fios.
 - EPI de blitz feita no app de campo aparece por colaborador; EPC aparece por equipe.
 - Filtros: em aberto, resolvidas ou todas; busca por equipe, colaborador ou material; processo, situação e grupo.
 - Cada equipe mostra **quem fez a inspeção** (o inspetor da última blitz) e cada pendência traz o inspetor da blitz de origem. Blitz de antes da exigência do nome aparecem sem inspetor.

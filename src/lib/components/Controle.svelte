@@ -528,6 +528,43 @@
   {/if}
 {/snippet}
 
+<!-- Faixa de totais: uma superfície só, com as pendências em aberto à frente. Segue os filtros da tela. -->
+{#snippet faixaTotais(m: Metricas, escopo: string)}
+  <div class="faixa" role="group" aria-label={`Totais: ${escopo}`}>
+    <div class="celula celula-destaque">
+      <span class="celula-rotulo">
+        <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 4 3.5 19h17z" />
+          <path d="M12 10v4.2M12 16.8v.2" />
+        </svg>
+        Em aberto
+      </span>
+      <div class="celula-valor" class:atencao={m.abertas > 0} class:em-dia={m.abertas === 0}>{inteiro(m.abertas)}</div>
+      <span class="celula-nota">{escopo}</span>
+    </div>
+    <div class="celula">
+      <span class="celula-rotulo">Valor em aberto</span>
+      <div class="celula-valor celula-moeda">{moeda.format(m.valorFaltante + m.valorTroca)}</div>
+      <span class="celula-nota">Preço do catálogo × quantidade.</span>
+    </div>
+    <div class="celula">
+      <span class="celula-rotulo"><i class="marca marca-falta"></i>Faltante</span>
+      <div class="celula-valor">{inteiro(m.faltantes)}</div>
+      <span class="celula-nota">{m.valorFaltante === 0 ? "—" : moeda.format(m.valorFaltante)}</span>
+    </div>
+    <div class="celula">
+      <span class="celula-rotulo"><i class="marca marca-atencao"></i>Troca</span>
+      <div class="celula-valor">{inteiro(m.trocas)}</div>
+      <span class="celula-nota">{m.valorTroca === 0 ? "—" : moeda.format(m.valorTroca)}</span>
+    </div>
+    <div class="celula">
+      <span class="celula-rotulo"><i class="marca marca-ok"></i>Resolvidas</span>
+      <div class="celula-valor">{inteiro(m.resolvidas)}</div>
+      <span class="celula-nota">já tratadas</span>
+    </div>
+  </div>
+{/snippet}
+
 {#snippet colunas(primeira: string, comData: boolean)}
   <div class="colunas" class:com-data={comData} aria-hidden="true">
     <span>{primeira}</span>
@@ -542,8 +579,8 @@
   </div>
 {/snippet}
 
-<section class="painel">
-  <div class="cabecalho-painel">
+<section class="ctrl">
+  <header class="ctrl-topo">
     <div>
       <h2>Controle de pendências</h2>
       <p>
@@ -559,7 +596,7 @@
         {exportando ? "Exportando..." : "Exportar planilha"}
       </button>
     </div>
-  </div>
+  </header>
 
   {#if erro}
     <p class="mensagem mensagem-erro" role="alert">{erro}</p>
@@ -567,7 +604,12 @@
 
   {#if equipeAberta === null}
     <!-- Etapa 1: uma linha por equipe, com os mesmos quatro números do total -->
-    <div class="filtros-controle">
+    {#if carregou && equipes.length > 0}
+      {@render faixaTotais(totalEquipes, `${equipes.length} ${equipes.length === 1 ? "equipe" : "equipes"}, com os filtros atuais`)}
+      {@render valores("total-equipes", totalEquipes)}
+    {/if}
+
+    <div class="bloco filtros-controle">
       <label class="rotulo campo-busca">
         Buscar equipe, colaborador ou material
         <input type="search" bind:value={busca} placeholder="Digite um nome" />
@@ -686,21 +728,15 @@
           : `Nenhuma equipe com pendência ${textoMostrar[mostrar]} com esses filtros.`}
       </p>
     {:else if equipes.length > 0}
-      <div class="quadro distancia">
-        <!-- Cabeçalho das colunas e linha de total ficam fixos ao rolar a página -->
+      <section class="bloco" aria-labelledby="titulo-equipes-controle">
+        <div class="bloco-topo">
+          <h3 id="titulo-equipes-controle">Equipes <span class="contador-secao">{equipes.length}</span></h3>
+        </div>
+      <div class="quadro">
+        <!-- O cabeçalho das colunas fica fixo ao rolar a página -->
         <div class="cabecalho-quadro">
           {@render colunas("Equipe", true)}
-          <div class="linha-total com-data" role="group" aria-label="Total de todas as equipes">
-            <span class="linha-nome">
-              <strong>Total</strong>
-              <span class="texto-suave">{equipes.length} {equipes.length === 1 ? "equipe" : "equipes"}</span>
-            </span>
-            {@render numeros(totalEquipes)}
-            <span class="vazio"></span>
-            <span class="vazio"></span>
-          </div>
         </div>
-        {@render valores("total-equipes", totalEquipes)}
         <ul class="linhas" use:cascata={`${mostrar}|${filtroProcesso}|${busca}|${equipes.length}`}>
           {#each equipes as equipe (equipe.prefixo)}
             <li>
@@ -728,6 +764,7 @@
           {/each}
         </ul>
       </div>
+      </section>
     {/if}
   {:else}
     <!-- Etapa 2: a equipe escolhida, com um grupo por membro -->
@@ -755,8 +792,13 @@
       </div>
     </div>
 
+    {#if gruposDaEquipe.length > 0}
+      {@render faixaTotais(totalGrupos, `${gruposDaEquipe.length} ${gruposDaEquipe.length === 1 ? "grupo" : "grupos"}, com os filtros atuais`)}
+      {@render valores("total-membros", totalGrupos)}
+    {/if}
+
     {#if evidenciasDaEquipe.length > 0}
-      <details class="evidencias-equipe distancia">
+      <details class="evidencias-equipe bloco">
         <summary>
           Evidência das inspeções
           <span class="contador-evidencias">{evidenciasDaEquipe.length}</span>
@@ -789,7 +831,7 @@
       </details>
     {/if}
 
-    <div class="filtros-controle distancia">
+    <div class="bloco filtros-controle">
       <label class="rotulo campo-busca">
         Buscar colaborador ou material
         <input type="search" bind:value={busca} placeholder="Digite um nome" />
@@ -825,26 +867,19 @@
         Nenhum {mostrar === "abertas" ? "item em aberto" : mostrar === "resolvidas" ? "item resolvido" : "item registrado"} nesta equipe com esses filtros.
       </p>
     {:else}
-      <div class="cabecalho-membros distancia">
-        <p class="texto-suave">Toque num membro para ver os itens dele.</p>
-        <button type="button" class="botao-secundario" onclick={alternarTodos}>
-          {todosAbertos ? "Recolher todos" : "Abrir todos"}
-        </button>
-      </div>
+      <section class="bloco" aria-labelledby="titulo-membros">
+        <div class="bloco-topo">
+          <h3 id="titulo-membros">Membros <span class="contador-secao">{gruposDaEquipe.length}</span></h3>
+          <button type="button" class="botao-secundario" onclick={alternarTodos}>
+            {todosAbertos ? "Recolher todos" : "Abrir todos"}
+          </button>
+        </div>
+        <p class="bloco-nota">Toque num membro para ver os itens dele.</p>
 
       <div class="quadro">
         <div class="cabecalho-quadro">
           {@render colunas("Membro", false)}
-          <div class="linha-total" role="group" aria-label="Total da equipe">
-            <span class="linha-nome">
-              <strong>Total da equipe</strong>
-              <span class="texto-suave">{gruposDaEquipe.length} {gruposDaEquipe.length === 1 ? "grupo" : "grupos"}</span>
-            </span>
-            {@render numeros(totalGrupos)}
-            <span class="vazio"></span>
-          </div>
         </div>
-        {@render valores("total-membros", totalGrupos)}
 
         <ul class="linhas" use:cascata={`${equipeAberta}|${mostrar}|${filtroStatus}|${filtroGrupo}|${busca}|${gruposDaEquipe.length}`}>
           {#each gruposDaEquipe as grupo (grupo.chave)}
@@ -974,12 +1009,195 @@
           {/each}
         </ul>
       </div>
+      </section>
     {/if}
   {/if}
 </section>
 
 <style>
+  /* ---------- Estrutura da página (mesma linguagem do Dashboard) ---------- */
+  .ctrl {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .ctrl-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px 20px;
+  }
+
+  .ctrl-topo h2 {
+    margin: 0;
+    font-size: 2.1rem;
+    line-height: 1;
+  }
+
+  .ctrl-topo p {
+    max-width: 70ch;
+    margin-top: 8px;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
+  /* Uma seção da página: superfície elevada, com o título dentro */
+  .bloco {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+    padding: 20px;
+    background: var(--superficie-elevada);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra);
+  }
+
+  .bloco-topo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+
+  .bloco-topo h3 {
+    margin: 0;
+    font-size: 1.3rem;
+    letter-spacing: 0.03em;
+  }
+
+  .bloco-nota {
+    margin: -8px 0 0;
+    font-size: 0.92rem;
+    color: var(--tinta-suave);
+  }
+
+  .contador-secao {
+    display: inline-block;
+    margin-left: 8px;
+    padding: 0 8px;
+    border: 1px solid var(--borda-forte);
+    border-radius: 3px;
+    font-family: var(--fonte-codigo);
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    vertical-align: middle;
+    color: var(--tinta-suave);
+  }
+
+  /* Faixa de totais: uma superfície só, células separadas por fios; "Em aberto" lidera */
+  .faixa {
+    display: grid;
+    grid-template-columns: 1.3fr repeat(4, minmax(0, 1fr));
+    gap: 1px;
+    overflow: hidden;
+    background: var(--borda);
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    box-shadow: var(--sombra);
+  }
+
+  .celula {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    padding: 18px 20px;
+    background: var(--superficie-elevada);
+  }
+
+  .celula-destaque {
+    background: color-mix(in srgb, var(--atencao) 7%, var(--superficie-elevada));
+  }
+
+  .celula-rotulo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--fonte-titulo);
+    font-size: 0.92rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--tinta-suave);
+  }
+
+  .icone {
+    flex: none;
+    width: 18px;
+    height: 18px;
+  }
+
+  .celula-valor {
+    font-family: var(--fonte-titulo);
+    font-size: 2.6rem;
+    font-weight: 700;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .celula-valor.celula-moeda {
+    font-size: 1.9rem;
+    overflow-wrap: anywhere;
+  }
+
+  .celula-valor.atencao {
+    color: var(--atencao-texto);
+  }
+
+  .celula-valor.em-dia {
+    color: var(--ok-texto);
+  }
+
+  .celula-nota {
+    font-size: 0.9rem;
+    line-height: 1.4;
+    color: var(--tinta-suave);
+    text-wrap: pretty;
+  }
+
+  @media (max-width: 1100px) {
+    .faixa {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .celula-destaque {
+      grid-column: 1 / -1;
+    }
+
+    .celula:last-child:nth-child(even) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .celula {
+      padding: 14px 16px;
+    }
+
+    .celula-valor {
+      font-size: 2.2rem;
+    }
+
+    .celula-valor.celula-moeda {
+      font-size: 1.6rem;
+    }
+
+    .bloco {
+      padding: 16px;
+    }
+  }
+
   /* Evidência das inspeções da equipe: recolhida por padrão, uma fileira de fotos por blitz */
+  .evidencias-equipe {
+    gap: 0;
+  }
+
   .evidencias-equipe summary {
     display: inline-flex;
     align-items: center;
@@ -1074,6 +1292,12 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
     gap: 14px;
+  }
+
+  .filtros-controle :global(input:not([type="checkbox"])),
+  .filtros-controle :global(select) {
+    min-height: 46px;
+    background: var(--superficie);
   }
 
   .campo-busca {
@@ -1266,7 +1490,6 @@
   }
 
   .colunas,
-  .linha-total,
   .linha-quadro {
     display: grid;
     grid-template-columns: var(--colunas);
@@ -1275,7 +1498,6 @@
   }
 
   .colunas.com-data,
-  .linha-total.com-data,
   .linha-quadro.com-data {
     grid-template-columns: var(--colunas-com-data);
   }
@@ -1295,9 +1517,10 @@
     position: sticky;
     top: 60px;
     z-index: 5;
-    background: var(--superficie);
+    background: var(--superficie-elevada);
     padding-top: 4px;
     padding-bottom: 4px;
+    border-bottom: 1px solid var(--borda-forte);
   }
 
   .colunas .num {
@@ -1328,40 +1551,34 @@
     background: var(--ok);
   }
 
-  /* A linha de total fecha a conta: é a soma das linhas logo abaixo */
-  .linha-total {
-    padding: 10px 14px;
-    margin-bottom: 8px;
-    background: var(--fundo);
-    border: 1px solid var(--borda-forte);
-    border-radius: var(--raio-etiqueta);
-  }
-
   .linhas {
     list-style: none;
     margin: 0;
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+  }
+
+  .linhas > li + li {
+    border-top: 1px solid var(--borda);
   }
 
   .linha-quadro {
     width: 100%;
-    min-height: 60px;
-    padding: 10px 14px;
+    min-height: 64px;
+    padding: 12px 14px;
     font: inherit;
     color: inherit;
     text-align: left;
-    background: var(--superficie-elevada);
-    border: 1px solid var(--borda);
-    border-radius: var(--raio-etiqueta);
+    background: transparent;
+    border: 0;
+    border-radius: var(--raio);
     cursor: pointer;
-    transition: border-color 160ms ease, background-color 160ms ease;
+    transition: background-color 160ms ease;
   }
 
   .linha-quadro:hover {
-    border-color: var(--primaria);
+    background: color-mix(in srgb, var(--primaria) 7%, transparent);
   }
 
   .linha-quadro:active {
@@ -1369,8 +1586,8 @@
   }
 
   .linha-quadro:focus-visible {
-    outline: 2px solid var(--primaria);
-    outline-offset: 2px;
+    outline: 3px solid var(--primaria);
+    outline-offset: -3px;
   }
 
   .linha-nome {
@@ -1440,11 +1657,11 @@
 
   /* ---------- Detalhe dos valores: botão ao lado da linha e painel com EPI e EPC ---------- */
   .valores {
-    padding: 0 14px;
+    padding: 0 4px;
   }
 
-  .cabecalho-quadro + .valores {
-    margin: -4px 0 8px;
+  .ctrl > .valores {
+    margin-top: -14px;
   }
 
   .linhas > li > .valores {
@@ -1600,7 +1817,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px 20px;
-    margin-top: 4px;
   }
 
   .titulo-equipe h3 {
@@ -1608,7 +1824,12 @@
     align-items: center;
     gap: 8px;
     margin: 0;
-    font-size: 1.5rem;
+    font-size: 1.9rem;
+    line-height: 1.05;
+  }
+
+  .titulo-equipe h3 .codigo {
+    font-size: inherit;
   }
 
   .titulo-equipe h3:focus {
@@ -1632,47 +1853,21 @@
     min-height: 44px;
   }
 
-  .cabecalho-membros {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 16px;
-    margin-bottom: 14px;
-  }
-
-  .cabecalho-membros p {
-    margin: 0;
-  }
-
-  /* Membro aberto: a linha e os itens formam um bloco só */
+  /* Membro aberto: a linha e os itens formam um bloco só, com o fundo da superfície */
   .membro {
-    background: var(--superficie-elevada);
-    border: 1px solid var(--borda);
-    border-radius: var(--raio-etiqueta);
-    transition: border-color 160ms ease;
+    transition: background-color 160ms ease;
   }
 
   .membro-aberto {
-    border-color: var(--borda-forte);
-  }
-
-  .membro .linha-quadro {
-    border: 0;
-    background: transparent;
-  }
-
-  .membro .linha-quadro:hover {
-    background: var(--primaria-suave);
+    background: color-mix(in srgb, var(--primaria) 4%, transparent);
   }
 
   .membro .linha-quadro:focus-visible {
-    outline-offset: -2px;
+    outline-offset: -3px;
   }
 
   .membro-itens {
-    padding: 0 14px 12px;
-    border-top: 1px solid var(--borda);
+    padding: 0 14px 14px;
   }
 
   .membro-itens :global(.tabela-wrap) {
@@ -1702,8 +1897,6 @@
     }
 
     .colunas.com-data,
-    .linha-total,
-    .linha-total.com-data,
     .linha-quadro,
     .linha-quadro.com-data {
       grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1741,10 +1934,6 @@
 
     .metrica .valor {
       font-size: 0.74rem;
-    }
-
-    .vazio {
-      display: none;
     }
 
     .seta {
