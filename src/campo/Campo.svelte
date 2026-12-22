@@ -205,10 +205,6 @@
   const pessoaNormalizada = $derived(pessoa.replace(/\s+/g, " ").trim());
   const pessoaValida = $derived(pessoaNormalizada.length >= 3 && pessoaNormalizada.length <= 120);
 
-  // No EPI individual o inspetor é o próprio colaborador, então o campo só existe no EPC.
-  const inspetorDaBlitz = $derived(modo === "epi" ? pessoaNormalizada.slice(0, INSPETOR_MAXIMO) : inspetorNormalizado);
-  const inspetorOk = $derived(modo === "epi" ? pessoaValida : inspetorValido);
-
   // GOMAN com EPC: pede o nome do encarregado no lugar dos colaboradores. O servidor guarda o nome na lista de nomes
   // da blitz, então ele vale como o único "colaborador" dela.
   const porEncarregado = $derived(blitzDoEncarregado(escopo, modo === "epc" ? processoDaBlitz : null));
@@ -264,7 +260,7 @@
       faltam === 0 &&
       semFotoTroca === 0 &&
       processandoFotoTroca === null &&
-      inspetorOk &&
+      inspetorValido &&
       fotos.length >= FOTOS_MINIMO &&
       !processandoFoto,
   );
@@ -276,7 +272,7 @@
     if (prefixoNormalizado && !tipoId) lista.push("tipo");
     if (prefixoNormalizado && !processoDaBlitz) lista.push("processo");
     if (nomesDaBlitz.length === 0) lista.push(porEncarregado ? "encarregado" : "colaborador");
-    if (modo === "epc" && !inspetorValido) lista.push("inspetor");
+    if (!inspetorValido) lista.push("inspetor");
     if (tipoId && faltam > 0) lista.push(`${faltam} ${faltam === 1 ? "item" : "itens"}`);
     if (semFotoTroca > 0) lista.push(`${semFotoTroca} ${semFotoTroca === 1 ? "foto de troca" : "fotos de troca"}`);
     if (fotos.length < FOTOS_MINIMO || processandoFoto) lista.push("foto");
@@ -533,7 +529,7 @@
     const fotosParaEnvio = [...fotosDaEvidencia, ...fotosDasTrocas];
     const blitz: NovaBlitz = {
       idCliente: crypto.randomUUID(),
-      inspetor: inspetorDaBlitz,
+      inspetor: inspetorNormalizado,
       // O caminho de cada foto vem do identificador gerado aqui, então vale igual enviando agora ou depois.
       fotos: fotosDaEvidencia.map((foto) => caminhoDaFoto(foto.id)),
       fotosDeTroca: true,
@@ -869,8 +865,7 @@
           {/if}
         </div>
         <p class="nota">
-          Cada colaborador é uma blitz, e ele mesmo consta como inspetor. Depois de registrar, a equipe continua
-          preenchida para o próximo.
+          Cada colaborador é uma blitz. Depois de registrar, a equipe continua preenchida para o próximo.
         </p>
       {:else if porEncarregado}
         <!-- GOMAN, EPC: o encarregado no lugar da lista de colaboradores -->
@@ -1082,19 +1077,17 @@
 
     <section class="bloco evidencia" aria-labelledby="evidencia-titulo">
       <h3 id="evidencia-titulo">Evidência da inspeção</h3>
-      {#if modo === "epc"}
-        <label class="rotulo">
-          Inspetor
-          <input
-            type="text"
-            bind:value={inspetor}
-            maxlength={INSPETOR_MAXIMO}
-            autocomplete="name"
-            placeholder="Nome de quem faz a inspeção"
-            required
-          />
-        </label>
-      {/if}
+      <label class="rotulo">
+        Inspetor
+        <input
+          type="text"
+          bind:value={inspetor}
+          maxlength={INSPETOR_MAXIMO}
+          autocomplete="name"
+          placeholder="Nome de quem faz a inspeção"
+          required
+        />
+      </label>
       <p class="texto-suave">
         Ao terminar, tire de {FOTOS_MINIMO} a {FOTOS_MAXIMO} fotos {modo === "epi" ? "do colaborador e dos EPIs" : "da equipe e dos materiais"}.
       </p>
