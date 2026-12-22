@@ -1617,6 +1617,21 @@ async function exportarPendencias(filtro: FiltroSituacao): Promise<Response> {
 
 // ---------- Dashboard ----------
 
+function situacaoDasPendencias(
+  contagem: { abertas: number; resolvidas: number; ultima: string | null } | null,
+): Pick<RankingEquipe, "pendenciasAbertas" | "pendenciasResolvidas" | "regularizadaEm"> {
+  if (!contagem) return { pendenciasAbertas: null, pendenciasResolvidas: null, regularizadaEm: null };
+  return {
+    pendenciasAbertas: contagem.abertas,
+    pendenciasResolvidas: contagem.resolvidas,
+    // Dia no horário de Brasília (o banco guarda em UTC, e uma resolução à noite cairia no dia seguinte).
+    regularizadaEm:
+      contagem.abertas === 0 && contagem.ultima
+        ? new Date(contagem.ultima).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" })
+        : null,
+  };
+}
+
 async function montarDashboard(mes: string): Promise<Dashboard> {
   const [blitzes, equipes, pendencias] = await Promise.all([
     carregarBlitzes(mes),
@@ -1630,6 +1645,18 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
     const lista = porEquipe.get(blitz.prefixo) ?? [];
     lista.push(blitz);
     porEquipe.set(blitz.prefixo, lista);
+  }
+
+  // Situação das pendências por equipe, de qualquer blitz: o que ainda está em aberto e o que já foi resolvido no Controle.
+  const pendenciasPorEquipe = new Map<string, { abertas: number; resolvidas: number; ultima: string | null }>();
+  for (const p of pendencias ?? []) {
+    const atual = pendenciasPorEquipe.get(p.prefixo) ?? { abertas: 0, resolvidas: 0, ultima: null };
+    if (p.resolvidaEm === null) atual.abertas += 1;
+    else {
+      atual.resolvidas += 1;
+      if (atual.ultima === null || p.resolvidaEm > atual.ultima) atual.ultima = p.resolvidaEm;
+    }
+    pendenciasPorEquipe.set(p.prefixo, atual);
   }
 
   const ranking: RankingEquipe[] = equipes.map((equipe) => {
@@ -1653,6 +1680,7 @@ async function montarDashboard(mes: string): Promise<Dashboard> {
       ultimaData: ultima?.data ?? null,
       conforme: ultima ? doUltimoDia.every((blitz) => blitz.conforme) : null,
       ultimoEscopo,
+      ...situacaoDasPendencias(pendencias ? (pendenciasPorEquipe.get(equipe.prefixo) ?? { abertas: 0, resolvidas: 0, ultima: null }) : null),
     };
   });
 

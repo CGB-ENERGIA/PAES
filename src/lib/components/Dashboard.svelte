@@ -19,10 +19,14 @@
 
   const materiais = materiaisJson as Materiais;
 
+  // Situação da equipe pela última blitz e pelo que já foi resolvido no Controle.
+  type FiltroSituacaoEquipe = "todas" | "abertas" | "regularizadas" | "ok";
+
   // Mês, filtros e tabela expandida voltam como o usuário deixou ao recarregar a página.
   const salvo = lerEstado("dashboard", {
     mes: mesHoje(),
     filtroProcesso: null as string | null,
+    filtroSituacao: "todas" as FiltroSituacaoEquipe,
     busca: "",
     mostrarTodas: false,
   });
@@ -35,10 +39,11 @@
   // Filtros da página: o processo vale para a tabela e para a lista de equipes sem blitz.
   // Nulo mostra todos; texto vazio é "Sem processo".
   let filtroProcesso = $state<string | null>(salvo.filtroProcesso);
+  let filtroSituacao = $state<FiltroSituacaoEquipe>(salvo.filtroSituacao);
   let busca = $state(salvo.busca);
 
   $effect(() => {
-    guardarEstado("dashboard", { mes, filtroProcesso, busca, mostrarTodas });
+    guardarEstado("dashboard", { mes, filtroProcesso, filtroSituacao, busca, mostrarTodas });
   });
 
   const maxBlitzes = $derived(Math.max(1, ...(dados?.participantes.map((equipe) => equipe.blitzes) ?? [])));
@@ -119,7 +124,26 @@
   const LINHAS_INICIAIS = 10;
   let mostrarTodas = $state(salvo.mostrarTodas);
 
-  const participantesFiltrados = $derived((dados?.participantes ?? []).filter(passaFiltro));
+  // Equipe com Troca ou Faltante na última blitz: "regularizada" quando o Controle não tem mais nada em aberto dela.
+  // Sem o controle ativo (contagem nula) não dá para saber, e ela segue como em aberto.
+  function situacaoDa(equipe: RankingEquipe): "ok" | "abertas" | "regularizadas" | "sem-dados" {
+    if (equipe.conforme === true) return "ok";
+    if (equipe.conforme === null) return "sem-dados";
+    return equipe.pendenciasAbertas === 0 ? "regularizadas" : "abertas";
+  }
+
+  const doProcesso = $derived((dados?.participantes ?? []).filter(passaFiltro));
+  const contagemSituacao = $derived({
+    abertas: doProcesso.filter((equipe) => situacaoDa(equipe) === "abertas").length,
+    regularizadas: doProcesso.filter((equipe) => situacaoDa(equipe) === "regularizadas").length,
+    ok: doProcesso.filter((equipe) => situacaoDa(equipe) === "ok").length,
+  });
+  const regularizadasNoMes = $derived(
+    (dados?.participantes ?? []).filter((equipe) => situacaoDa(equipe) === "regularizadas").length,
+  );
+  const participantesFiltrados = $derived(
+    doProcesso.filter((equipe) => filtroSituacao === "todas" || situacaoDa(equipe) === filtroSituacao),
+  );
   const participantesVisiveis = $derived(
     mostrarTodas ? participantesFiltrados : participantesFiltrados.slice(0, LINHAS_INICIAIS),
   );
@@ -184,7 +208,9 @@
         <span class="nota">
           {dados.percentualConformes === null
             ? "nenhuma equipe foi blitzada neste mês"
-            : "pela última blitz de cada equipe"}
+            : "pela última blitz de cada equipe"}{regularizadasNoMes > 0
+            ? `. Mais ${numero.format(regularizadasNoMes)} ${regularizadasNoMes === 1 ? "equipe regularizada" : "equipes regularizadas"} depois da blitz`
+            : ""}
         </span>
       </div>
       {#if dados.pendenciasAbertas !== null}
@@ -236,12 +262,29 @@
     {/if}
 
     <div class="painel-interno distancia">
-      <h3>Equipes que participaram <span class="contador-secao">{participantesFiltrados.length}</span></h3>
+      <div class="cabecalho-secao">
+        <h3>Equipes que participaram <span class="contador-secao">{participantesFiltrados.length}</span></h3>
+        {#if dados.participantes.length > 0}
+          <label class="filtro-situacao">
+            <span class="sr-only">Situação das equipes</span>
+            <select bind:value={filtroSituacao}>
+              <option value="todas">Todas as situações</option>
+              <option value="abertas">Com pendência em aberto ({contagemSituacao.abertas})</option>
+              <option value="regularizadas">Regularizadas ({contagemSituacao.regularizadas})</option>
+              <option value="ok">Todos OK ({contagemSituacao.ok})</option>
+            </select>
+          </label>
+        {/if}
+      </div>
       {#if participantesFiltrados.length === 0}
         <p class="texto-suave distancia">
-          {dados.participantes.length === 0
-            ? "Nenhuma equipe foi blitzada neste mês."
-            : `Nenhuma equipe de ${rotuloFiltro} foi blitzada neste mês.`}
+          {#if dados.participantes.length === 0}
+            Nenhuma equipe foi blitzada neste mês.
+          {:else if filtroSituacao !== "todas"}
+            Nenhuma equipe{filtroProcesso !== null ? ` de ${rotuloFiltro}` : ""} nesta situação.
+          {:else}
+            Nenhuma equipe de {rotuloFiltro} foi blitzada neste mês.
+          {/if}
         </p>
       {:else}
         <div class="tabela-wrap distancia">
@@ -278,6 +321,16 @@
                     {/if}
                     {#if equipe.conforme === true}
                       <span class="chip chip-ok">Todos OK</span>
+                    {:else if equipe.conforme === false && equipe.pendenciasAbertas === 0}
+                      <span class="chip chip-ok">Regularizada</span>
+                      <span class="texto-suave detalhe-situacao">
+                        {equipe.regularizadaEm ? `em ${formatarData(equipe.regularizadaEm)}` : ""}
+                      </span>
+                    {:else if equipe.conforme === false && equipe.pendenciasAbertas !== null}
+                      <span class="chip chip-atencao">{equipe.pendenciasAbertas} em aberto</span>
+                      {#if equipe.pendenciasResolvidas}
+                        <span class="texto-suave detalhe-situacao">{equipe.pendenciasResolvidas} resolvidas</span>
+                      {/if}
                     {:else if equipe.conforme === false}
                       <span class="chip chip-atencao">Troca ou Faltante</span>
                     {:else}
@@ -378,6 +431,15 @@
 </section>
 
 <style>
+  .filtro-situacao select {
+    min-height: 40px;
+  }
+
+  .detalhe-situacao {
+    margin-left: 4px;
+    font-size: 0.88rem;
+  }
+
   .nota {
     display: block;
     margin-top: 6px;

@@ -123,6 +123,7 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - **Detalhar valores** (botão ao lado de cada linha) abre o detalhe de Faltante e de Troca separado em **EPI** e **EPC**, com cada material, a quantidade e o valor.
 - Botão **Exportar planilha** gera um `.xlsx` com o filtro de situação escolhido, incluindo as colunas Inspetor e Valor (R$).
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
+- Na tabela **Equipes que participaram** do Dashboard, a equipe com Troca ou Faltante na última blitz mostra **N em aberto** (e quantas já foram resolvidas) ou **Regularizada** com o dia da última resolução, quando o Controle não tem mais nada em aberto dela (de qualquer blitz). Um filtro acima da tabela separa **Com pendência em aberto**, **Regularizadas** e **Todos OK**.
 - Precisa da migração `supabase/migrations/20261106100000_pendencias_resolvidas.sql`, rodada no SQL Editor depois das anteriores. Sem ela, a aba mostra um aviso e o Dashboard continua funcionando sem esse indicador.
 
 ## Pendências de configuração

@@ -286,6 +286,11 @@ export interface RankingEquipe {
   conforme: boolean | null;
   // O que a última blitz da equipe verificou; "todos" quando ela olhou EPI e EPC.
   ultimoEscopo: EscopoBlitz | null;
+  // Pendências da equipe no Controle (de qualquer blitz): em aberto e resolvidas. Nulos se o controle não está ativo.
+  pendenciasAbertas: number | null;
+  pendenciasResolvidas: number | null;
+  // Dia (AAAA-MM-DD) da última resolução, quando a equipe não tem mais nada em aberto.
+  regularizadaEm: string | null;
 }
 
 export interface RankingItem {
