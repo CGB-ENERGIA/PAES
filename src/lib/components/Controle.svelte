@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { api } from "../api";
   import { PROCESSOS } from "../compartilhado";
-  import type { FiltroPendencias, Grupo, Pendencia } from "../tipos";
+  import type { FiltroPendencias, FotoBlitz, Grupo, Pendencia } from "../tipos";
   import { cascata } from "../actions/animar";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
@@ -96,6 +96,8 @@
 
   // Sempre carrega tudo e filtra aqui: assim cada linha mostra, ao mesmo tempo, o que está aberto e o que já foi resolvido.
   let pendencias = $state<Pendencia[]>([]);
+  // Fotos de evidência da inspeção, pelo código da blitz.
+  let evidencias = $state<Record<number, FotoBlitz[]>>({});
   let carregando = $state(false);
   let carregou = $state(false);
   let erro = $state<string | null>(null);
@@ -108,7 +110,9 @@
     carregando = true;
     erro = null;
     try {
-      pendencias = (await api.pendencias("todas")).pendencias;
+      const lista = await api.pendencias("todas");
+      pendencias = lista.pendencias;
+      evidencias = lista.evidencias ?? {};
       carregou = true;
     } catch (falha) {
       erro = falha instanceof Error ? falha.message : "Não foi possível carregar as pendências.";
@@ -358,6 +362,19 @@
   function alternarTodos() {
     membrosAbertos = todosAbertos ? [] : gruposDaEquipe.map((g) => g.chave);
   }
+
+  // Blitz da equipe que têm fotos de evidência, da mais recente para a mais antiga.
+  const evidenciasDaEquipe = $derived.by(() => {
+    const blitzes = new Map<number, { id: number; data: string; inspetor: string | null }>();
+    for (const p of pendencias) {
+      if (p.prefixo === equipeAberta && evidencias[p.blitzId]?.length) {
+        blitzes.set(p.blitzId, { id: p.blitzId, data: p.data, inspetor: p.inspetor });
+      }
+    }
+    return [...blitzes.values()]
+      .sort((a, b) => b.data.localeCompare(a.data) || b.id - a.id)
+      .map((blitz) => ({ ...blitz, fotos: evidencias[blitz.id] }));
+  });
 
   const dadosDaEquipe = $derived.by(() => {
     const dela = pendencias.filter((p) => p.prefixo === equipeAberta);
@@ -738,6 +755,40 @@
       </div>
     </div>
 
+    {#if evidenciasDaEquipe.length > 0}
+      <details class="evidencias-equipe distancia">
+        <summary>
+          Evidência das inspeções
+          <span class="contador-evidencias">{evidenciasDaEquipe.length}</span>
+        </summary>
+        <ul class="evidencias-lista">
+          {#each evidenciasDaEquipe as blitz (blitz.id)}
+            <li>
+              <p class="evidencias-titulo">
+                <span class="codigo">{formatarData(blitz.data)}</span>
+                {#if blitz.inspetor}
+                  <span class="texto-suave">Inspetor: {blitz.inspetor}</span>
+                {/if}
+              </p>
+              <ul class="evidencias-fotos">
+                {#each blitz.fotos as foto, posicao (foto.caminho)}
+                  <li>
+                    {#if foto.url}
+                      <a href={foto.url} target="_blank" rel="noopener" aria-label={`Abrir foto ${posicao + 1} da inspeção de ${formatarData(blitz.data)}`}>
+                        <img src={foto.url} alt={`Evidência ${posicao + 1} da inspeção de ${formatarData(blitz.data)}`} loading="lazy" />
+                      </a>
+                    {:else}
+                      <span class="texto-suave foto-indisponivel">Foto indisponível</span>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            </li>
+          {/each}
+        </ul>
+      </details>
+    {/if}
+
     <div class="filtros-controle distancia">
       <label class="rotulo campo-busca">
         Buscar colaborador ou material
@@ -928,6 +979,74 @@
 </section>
 
 <style>
+  /* Evidência das inspeções da equipe: recolhida por padrão, uma fileira de fotos por blitz */
+  .evidencias-equipe summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-family: var(--fonte-titulo);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .contador-evidencias {
+    padding: 1px 8px;
+    border: 1px solid var(--borda-forte);
+    border-radius: 3px;
+    font-size: 0.85rem;
+    color: var(--tinta-suave);
+  }
+
+  .evidencias-lista,
+  .evidencias-fotos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .evidencias-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 12px;
+  }
+
+  .evidencias-titulo {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin: 0 0 8px;
+  }
+
+  .evidencias-fotos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .evidencias-fotos img {
+    display: block;
+    width: 112px;
+    height: 112px;
+    object-fit: cover;
+    border: 1px solid var(--borda);
+    border-radius: 4px;
+  }
+
+  .foto-indisponivel {
+    display: grid;
+    place-items: center;
+    width: 112px;
+    height: 112px;
+    padding: 8px;
+    border: 1px dashed var(--borda-forte);
+    border-radius: 4px;
+    text-align: center;
+    font-size: 0.85rem;
+  }
+
   /* Foto do item que será trocado, abaixo do nome do material */
   .foto-troca {
     display: block;

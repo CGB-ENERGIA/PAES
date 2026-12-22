@@ -274,6 +274,9 @@ export interface ListaPendencias {
   pendencias: Pendencia[];
   abertas: number;
   resolvidas: number;
+  // Fotos de evidência da inspeção (1 a 3) das blitz das pendências listadas, pelo código da blitz, já com link assinado.
+  // Só entram blitz que têm fotos.
+  evidencias: Record<number, FotoBlitz[]>;
 }
 
 export interface RankingEquipe {

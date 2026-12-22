@@ -1479,13 +1479,39 @@ async function listarPendencias(filtro: FiltroSituacao): Promise<ListaPendencias
   const todas = await carregarPendencias();
   const abertas = todas.filter((p) => p.resolvidaEm === null).length;
   const lista = filtrarPendencias(todas, filtro);
-  // Só a lista que vai para a tela leva links assinados, e só das pendências que têm foto da troca.
-  const links = await assinarCaminhos([...new Set(lista.flatMap((p) => (p.foto ? [p.foto.caminho] : [])))]);
+
+  // Evidência da inspeção das blitz que aparecem na lista. Sem a migração das fotos a coluna não existe: sem evidências.
+  const idsBlitz = [...new Set(lista.map((p) => p.blitzId))];
+  const caminhosPorBlitz = new Map<number, string[]>();
+  for (let inicio = 0; inicio < idsBlitz.length; inicio += LOTE_IDS_BLITZ) {
+    const { data, error } = await db
+      .from("blitzes")
+      .select("id, fotos")
+      .in("id", idsBlitz.slice(inicio, inicio + LOTE_IDS_BLITZ));
+    if (colunaAusente(error)) break;
+    if (error) throw error;
+    for (const blitz of data as unknown as { id: number; fotos: unknown }[]) {
+      const caminhos = (Array.isArray(blitz.fotos) ? blitz.fotos : []).filter((c): c is string => typeof c === "string");
+      if (caminhos.length > 0) caminhosPorBlitz.set(blitz.id, caminhos);
+    }
+  }
+
+  // Só o que vai para a tela leva links assinados: as fotos da troca e as da evidência.
+  const links = await assinarCaminhos([
+    ...new Set([
+      ...lista.flatMap((p) => (p.foto ? [p.foto.caminho] : [])),
+      ...[...caminhosPorBlitz.values()].flat(),
+    ]),
+  ]);
   const pendencias =
     links.size === 0
       ? lista
       : lista.map((p) => (p.foto ? { ...p, foto: { ...p.foto, url: links.get(p.foto.caminho) ?? undefined } } : p));
-  return { pendencias, abertas, resolvidas: todas.length - abertas };
+  const evidencias: Record<number, FotoBlitz[]> = {};
+  for (const [id, caminhos] of caminhosPorBlitz) {
+    evidencias[id] = caminhos.map((caminho) => ({ caminho, url: links.get(caminho) ?? undefined }));
+  }
+  return { pendencias, abertas, resolvidas: todas.length - abertas, evidencias };
 }
 
 // Marca como resolvida (item trocado ou entregue) ou reabre uma pendência.
