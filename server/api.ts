@@ -1108,6 +1108,14 @@ async function conferirFotos(fotos: string[]): Promise<void> {
 }
 
 // Links assinados (1 hora) para o painel abrir as fotos do bucket privado.
+// Links assinados (1 hora) para os caminhos dados. Vazio se o bucket não respondeu: o painel só não abre as fotos.
+async function assinarCaminhos(caminhos: string[]): Promise<Map<string, string>> {
+  if (caminhos.length === 0) return new Map();
+  const { data, error } = await db.storage.from(BUCKET_EVIDENCIAS).createSignedUrls(caminhos, 3600);
+  if (error || !data) return new Map();
+  return new Map(data.filter((item) => item.signedUrl && item.path).map((item) => [item.path as string, item.signedUrl as string]));
+}
+
 async function assinarFotos(blitzes: BlitzResumo[]): Promise<BlitzResumo[]> {
   const caminhos = new Set<string>();
   for (const blitz of blitzes) {
@@ -1118,10 +1126,8 @@ async function assinarFotos(blitzes: BlitzResumo[]): Promise<BlitzResumo[]> {
     }
   }
   if (caminhos.size === 0) return blitzes;
-  const { data, error } = await db.storage.from(BUCKET_EVIDENCIAS).createSignedUrls([...caminhos], 3600);
-  // Sem os links o painel ainda mostra a blitz; só não abre as fotos.
-  if (error || !data) return blitzes;
-  const links = new Map(data.filter((item) => item.signedUrl && item.path).map((item) => [item.path as string, item.signedUrl]));
+  const links = await assinarCaminhos([...caminhos]);
+  if (links.size === 0) return blitzes;
   const assinada = (foto: FotoBlitz): FotoBlitz => ({ ...foto, url: links.get(foto.caminho) ?? undefined });
   return blitzes.map((blitz) => ({
     ...blitz,
@@ -1290,6 +1296,7 @@ interface LinhaPessoaPendente {
   colaborador: string;
   status: "troca" | "faltante";
   quantidade?: number;
+  foto?: string | null;
   resolvido_em: string | null;
   resolvido_por: string | null;
 }
@@ -1302,6 +1309,7 @@ interface LinhaItemPendente {
   quantidade_exigida: number;
   quantidade_encontrada: number;
   quantidade_nao_conforme: number;
+  foto?: string | null;
   resolvido_em: string | null;
   resolvido_por: string | null;
 }
@@ -1314,29 +1322,31 @@ export async function carregarPendencias(): Promise<Pendencia[]> {
       db.from("blitz_epi_pessoas").select(colunas).neq("status", "ok").order("id").range(de, ate),
     );
   const colunasPessoa = "id, blitz_id, item_id, colaborador, status, resolvido_em, resolvido_por";
-  // Sem a migração da quantidade a coluna não existe: lê sem ela e cada pendência de EPI vale 1 unidade.
-  let leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade`);
+  // Sem a migração da quantidade ou da foto a coluna não existe: lê sem ela (1 unidade por pendência, sem foto).
+  let leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade, foto`);
+  if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas(`${colunasPessoa}, quantidade`);
   if (colunaAusente(leituraPessoas.error)) leituraPessoas = await lerPessoas(colunasPessoa);
   if (colunaAusente(leituraPessoas.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
   if (leituraPessoas.error) throw leituraPessoas.error;
   const pessoas = leituraPessoas.data;
 
-  const itens: LinhaItemPendente[] = [];
-  for (let inicio = 0; ; inicio += TAMANHO_PAGINA_PENDENCIAS) {
-    const { data, error } = await db
-      .from("blitz_itens")
-      .select(
-        "blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme, resolvido_em, resolvido_por",
-      )
-      .neq("status", "ok")
-      .order("blitz_id")
-      .order("item_id")
-      .range(inicio, inicio + TAMANHO_PAGINA_PENDENCIAS - 1);
-    if (colunaAusente(error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
-    if (error) throw error;
-    itens.push(...(data as LinhaItemPendente[]));
-    if (data.length < TAMANHO_PAGINA_PENDENCIAS) break;
-  }
+  const colunasItem =
+    "blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme, resolvido_em, resolvido_por";
+  const lerItens = (colunas: string) =>
+    lerTodas<LinhaItemPendente>((de, ate) =>
+      db
+        .from("blitz_itens")
+        .select(colunas)
+        .neq("status", "ok")
+        .order("blitz_id")
+        .order("item_id")
+        .range(de, ate),
+    );
+  let leituraItens = await lerItens(`${colunasItem}, foto`);
+  if (colunaAusente(leituraItens.error)) leituraItens = await lerItens(colunasItem);
+  if (colunaAusente(leituraItens.error)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO, 503);
+  if (leituraItens.error) throw leituraItens.error;
+  const itens = leituraItens.data;
 
   // O EPI de blitz do app de campo já aparece por colaborador; a linha da equipe seria uma repetição.
   const coberto = new Set(pessoas.map((linha) => `${linha.blitz_id}:${linha.item_id}`));
@@ -1400,6 +1410,7 @@ export async function carregarPendencias(): Promise<Pendencia[]> {
       quantidade: Math.max(1, linha.quantidade ?? 1),
       colaborador: linha.colaborador,
       observacao: null,
+      ...(linha.foto ? { foto: { caminho: linha.foto } } : {}),
       resolvidaEm: linha.resolvido_em,
       resolvidaPor: linha.resolvido_por,
     });
@@ -1413,6 +1424,7 @@ export async function carregarPendencias(): Promise<Pendencia[]> {
       quantidade: Math.max(1, faltante ? linha.quantidade_exigida - linha.quantidade_encontrada : linha.quantidade_nao_conforme),
       colaborador: null,
       observacao: linha.observacao,
+      ...(linha.foto ? { foto: { caminho: linha.foto } } : {}),
       resolvidaEm: linha.resolvido_em,
       resolvidaPor: linha.resolvido_por,
     });
@@ -1447,7 +1459,14 @@ function filtrarPendencias(todas: Pendencia[], filtro: FiltroSituacao): Pendenci
 async function listarPendencias(filtro: FiltroSituacao): Promise<ListaPendencias> {
   const todas = await carregarPendencias();
   const abertas = todas.filter((p) => p.resolvidaEm === null).length;
-  return { pendencias: filtrarPendencias(todas, filtro), abertas, resolvidas: todas.length - abertas };
+  const lista = filtrarPendencias(todas, filtro);
+  // Só a lista que vai para a tela leva links assinados, e só das pendências que têm foto da troca.
+  const links = await assinarCaminhos([...new Set(lista.flatMap((p) => (p.foto ? [p.foto.caminho] : [])))]);
+  const pendencias =
+    links.size === 0
+      ? lista
+      : lista.map((p) => (p.foto ? { ...p, foto: { ...p.foto, url: links.get(p.foto.caminho) ?? undefined } } : p));
+  return { pendencias, abertas, resolvidas: todas.length - abertas };
 }
 
 // Marca como resolvida (item trocado ou entregue) ou reabre uma pendência.

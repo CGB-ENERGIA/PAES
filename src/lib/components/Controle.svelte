@@ -842,6 +842,21 @@
                               {#if pendencia.observacao}
                                 <span class="texto-suave observacao">{pendencia.observacao}</span>
                               {/if}
+                              {#if pendencia.foto}
+                                {#if pendencia.foto.url}
+                                  <a
+                                    class="foto-troca"
+                                    href={pendencia.foto.url}
+                                    target="_blank"
+                                    rel="noopener"
+                                    aria-label={`Abrir a foto da troca: ${pendencia.descricao}`}
+                                  >
+                                    <img src={pendencia.foto.url} alt={`Foto da troca: ${pendencia.descricao}`} loading="lazy" />
+                                  </a>
+                                {:else}
+                                  <span class="texto-suave observacao">Foto indisponível</span>
+                                {/if}
+                              {/if}
                             </td>
                             <td data-rotulo="Situação">
                               {#if pendencia.status === "faltante"}
@@ -912,6 +927,23 @@
 </section>
 
 <style>
+  /* Foto do item que será trocado, abaixo do nome do material */
+  .foto-troca {
+    display: block;
+    width: 64px;
+    height: 64px;
+    margin-top: 8px;
+  }
+
+  .foto-troca img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: 1px solid var(--borda);
+    border-radius: 4px;
+  }
+
   .inspetor {
     margin: 4px 0 0;
     font-size: 0.95rem;

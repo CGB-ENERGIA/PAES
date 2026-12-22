@@ -214,6 +214,8 @@ export interface Pendencia {
   // Quem fez a inspeção da blitz; nulo nas blitz de antes da exigência do nome.
   inspetor: string | null;
   observacao: string | null;
+  // Foto do item que será trocado (só em Troca feita com o app novo). O link assinado vem na listagem do Controle.
+  foto?: FotoBlitz;
   resolvidaEm: string | null;
   resolvidaPor: string | null;
 }
