@@ -21,6 +21,7 @@
   const materiais = materiaisJson as Materiais;
 
   type FiltroSituacao = "todas" | "pendencias" | "ok";
+  type Ordem = "recentes" | "antigas";
 
   // Mês e filtros voltam como o usuário deixou ao recarregar a página.
   const salvo = lerEstado("blitzes", {
@@ -28,6 +29,8 @@
     busca: "",
     situacao: "todas" as FiltroSituacao,
     dia: "",
+    todosMeses: false,
+    ordem: "recentes" as Ordem,
   });
 
   let mes = $state(salvo.mes);
@@ -38,28 +41,37 @@
 
   let busca = $state(salvo.busca);
   let situacao = $state<FiltroSituacao>(salvo.situacao);
-  // AAAA-MM-DD; vazio = todos os dias do mês.
-  let dia = $state(salvo.dia.startsWith(salvo.mes) ? salvo.dia : "");
+  // Todos os meses de uma vez, em vez de um mês só.
+  let todosMeses = $state(salvo.todosMeses);
+  // Da mais recente para a mais antiga, ou o contrário.
+  let ordem = $state<Ordem>(salvo.ordem);
+  // AAAA-MM-DD; vazio = todos os dias.
+  let dia = $state(salvo.todosMeses || salvo.dia.startsWith(salvo.mes) ? salvo.dia : "");
 
   $effect(() => {
-    guardarEstado("blitzes", { mes, busca, situacao, dia });
+    guardarEstado("blitzes", { mes, busca, situacao, dia, todosMeses, ordem });
   });
 
-  // Trocar de mês limpa o dia, que pertenceria a outro mês.
+  // Trocar de mês limpa o dia, que pertenceria a outro mês. Com todos os meses o dia pode ser de qualquer um.
   $effect(() => {
-    if (dia && !dia.startsWith(mes)) dia = "";
+    if (!todosMeses && dia && !dia.startsWith(mes)) dia = "";
   });
 
-  const primeiroDia = $derived(`${mes}-01`);
+  const primeiroDia = $derived(todosMeses ? undefined : `${mes}-01`);
   const ultimoDia = $derived.by(() => {
+    if (todosMeses) return undefined;
     const [ano, numeroMes] = mes.split("-").map(Number);
     return `${mes}-${String(new Date(ano, numeroMes, 0).getDate()).padStart(2, "0")}`;
   });
 
+  // O que a lista cobre: um mês (AAAA-MM) ou "todos".
+  const periodo = $derived(todosMeses ? "todos" : mes);
+
   const termo = $derived(normalizarTexto(busca).trim());
 
   const visiveis = $derived(
-    historico.filter((blitz) => {
+    historico
+      .filter((blitz) => {
       if (dia && blitz.data.slice(0, 10) !== dia) return false;
       if (situacao === "pendencias" && blitz.conforme) return false;
       if (situacao === "ok" && !blitz.conforme) return false;
@@ -70,31 +82,36 @@
         ...blitz.itensNaoConformes.map((item) => item.descricao),
       ].join(" ");
       return normalizarTexto(texto).includes(termo);
-    }),
+    })
+      // Mesma data: a blitz registrada depois (id maior) fica do lado "mais recente".
+      .sort((a, b) => {
+        const porData = a.data.localeCompare(b.data) || a.id - b.id;
+        return ordem === "antigas" ? porData : -porData;
+      }),
   );
 
   const comPendencias = $derived(historico.filter((blitz) => !blitz.conforme).length);
 
   $effect(() => {
-    const mesSelecionado = mes;
-    if (ativo) carregar(mesSelecionado);
+    const alvo = periodo;
+    if (ativo) carregar(alvo);
   });
 
-  // Mês cuja lista está na tela. Ao mudar de mês a lista anterior sai e entra a tela de carregamento, em vez de
-  // mostrar blitzes de outro mês (ou "nenhuma blitz") enquanto a nova lista não chega.
-  let mesCarregado: string | null = null;
+  // Período cuja lista está na tela. Ao mudar de mês (ou para todos os meses) a lista anterior sai e entra a tela de
+  // carregamento, em vez de mostrar blitzes de outro período (ou "nenhuma blitz") enquanto a nova lista não chega.
+  let periodoCarregado: string | null = null;
 
-  async function carregar(mesSelecionado: string) {
-    if (mesCarregado !== mesSelecionado) {
+  async function carregar(alvo: string) {
+    if (periodoCarregado !== alvo) {
       historico = [];
       carregou = false;
     }
     carregando = true;
     try {
-      const lista = await api.blitzes(mesSelecionado);
-      if (mesSelecionado !== mes) return;
+      const lista = await api.blitzes(alvo === "todos" ? null : alvo);
+      if (alvo !== periodo) return;
       historico = lista;
-      mesCarregado = mesSelecionado;
+      periodoCarregado = alvo;
       erro = null;
       carregou = true;
     } catch (falha) {
@@ -109,7 +126,7 @@
     try {
       await api.removerBlitz(id);
       mostrarAviso("ok", "Blitz excluída.");
-      await carregar(mes);
+      await carregar(periodo);
     } catch (falha) {
       mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível excluir a blitz.");
     }
@@ -147,11 +164,23 @@
     <div>
       <h2>Blitzes</h2>
       <p>
-        Blitzes de {formatarMes(mes)}, da mais recente para a mais antiga. O registro é feito no app de campo.
+        {todosMeses ? "Todas as blitzes" : `Blitzes de ${formatarMes(mes)}`}, da mais {ordem === "recentes"
+          ? "recente para a mais antiga"
+          : "antiga para a mais recente"}. O registro é feito no app de campo.
       </p>
     </div>
     <div class="cabecalho-acoes">
-      <SeletorMes bind:mes />
+      <div class="seletor-periodo" class:apagado={todosMeses} inert={todosMeses}>
+        <SeletorMes bind:mes />
+      </div>
+      <button
+        type="button"
+        class="botao-secundario alternar-periodo"
+        aria-pressed={todosMeses}
+        onclick={() => (todosMeses = !todosMeses)}
+      >
+        Todos os meses
+      </button>
       <a class="botao-secundario link-campo" href="/campo/" target="_blank" rel="noopener">Abrir app de campo</a>
     </div>
   </div>
@@ -183,6 +212,13 @@
           <option value="ok">Só as com tudo OK</option>
         </select>
       </label>
+      <label class="rotulo">
+        Ordem
+        <select bind:value={ordem}>
+          <option value="recentes">Mais recentes primeiro</option>
+          <option value="antigas">Mais antigas primeiro</option>
+        </select>
+      </label>
       <p class="resumo texto-suave" aria-live="polite">
         <strong class="codigo">{numero.format(visiveis.length)}</strong> de {numero.format(historico.length)} blitzes
         · <strong class="codigo">{numero.format(comPendencias)}</strong> com pendência
@@ -191,15 +227,15 @@
   {/if}
 
   {#if carregando && !carregou}
-    <Carregando mensagem={`Carregando as blitzes de ${formatarMes(mes)}...`} />
+    <Carregando mensagem={todosMeses ? "Carregando todas as blitzes..." : `Carregando as blitzes de ${formatarMes(mes)}...`} />
   {:else if carregou && historico.length === 0}
     <p class="texto-suave distancia">
-      Nenhuma blitz registrada em {formatarMes(mes)}. As blitzes feitas no app de campo aparecem aqui.
+      Nenhuma blitz registrada {todosMeses ? "ainda" : `em ${formatarMes(mes)}`}. As blitzes feitas no app de campo aparecem aqui.
     </p>
   {:else if carregou && visiveis.length === 0}
     <p class="texto-suave distancia">Nenhuma blitz encontrada com esses filtros.</p>
   {:else if visiveis.length > 0}
-    <div class="lista-blitz distancia" use:cascata={`${mes}|${dia}|${situacao}|${busca}|${visiveis.length}`}>
+    <div class="lista-blitz distancia" use:cascata={`${periodo}|${ordem}|${dia}|${situacao}|${busca}|${visiveis.length}`}>
       {#each visiveis as blitz (blitz.id)}
         <details class="cartao-blitz">
           <summary>
@@ -393,6 +429,20 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 10px 12px;
+  }
+
+  .seletor-periodo.apagado {
+    opacity: 0.45;
+  }
+
+  .alternar-periodo {
+    min-height: 44px;
+  }
+
+  .alternar-periodo[aria-pressed="true"] {
+    background: var(--primaria);
+    border-color: var(--primaria);
+    color: var(--primaria-tinta);
   }
 
   .link-campo {

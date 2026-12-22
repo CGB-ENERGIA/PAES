@@ -700,19 +700,34 @@ interface LinhaItemBlitz {
   foto?: string | null;
 }
 
-async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
-  const { inicio, fim } = intervaloDoMes(mes);
+// Lê as ids em lotes: com muitas blitz (todos os meses) a lista de ids estouraria o tamanho do endereço da consulta.
+const LOTE_IDS_BLITZ = 150;
+
+async function lerPorLotes<T>(
+  ids: number[],
+  ler: (lote: number[]) => Promise<{ data: T[]; error: null } | { data: null; error: { code?: string; message?: string } }>,
+): Promise<{ data: T[]; error: null } | { data: null; error: { code?: string; message?: string } }> {
+  const todas: T[] = [];
+  for (let inicio = 0; inicio < ids.length; inicio += LOTE_IDS_BLITZ) {
+    const leitura = await ler(ids.slice(inicio, inicio + LOTE_IDS_BLITZ));
+    if (leitura.error) return leitura;
+    todas.push(...leitura.data);
+  }
+  return { data: todas, error: null };
+}
+
+// mes nulo = todos os meses.
+async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
+  const intervalo = mes ? intervaloDoMes(mes) : null;
   const lerBlitzes = (colunas: string) =>
-    lerTodas<Record<string, unknown>>((de, ate) =>
-      db
-        .from("blitzes")
-        .select(colunas)
-        .gte("data", inicio)
-        .lt("data", fim)
+    lerTodas<Record<string, unknown>>((de, ate) => {
+      let consulta = db.from("blitzes").select(colunas);
+      if (intervalo) consulta = consulta.gte("data", intervalo.inicio).lt("data", intervalo.fim);
+      return consulta
         .order("data", { ascending: false })
         .order("id", { ascending: false })
-        .range(de, ate),
-    );
+        .range(de, ate);
+    });
   // Sem as migrações do escopo e do inspetor/fotos as colunas não existem: lê sem elas, tratando todas as blitz como
   // completas e sem evidência.
   const base = "id, data, processo, prefixo, tipo_id, colaboradores";
@@ -741,14 +756,16 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
   const colunasItem =
     "blitz_id, item_id, status, observacao, quantidade_exigida, quantidade_encontrada, quantidade_nao_conforme";
   const lerItens = (colunas: string) =>
-    lerTodas<LinhaItemBlitz>((de, ate) =>
-      db
-        .from("blitz_itens")
-        .select(colunas)
-        .in("blitz_id", idsBlitz)
-        .order("blitz_id")
-        .order("item_id")
-        .range(de, ate),
+    lerPorLotes(idsBlitz, (lote) =>
+      lerTodas<LinhaItemBlitz>((de, ate) =>
+        db
+          .from("blitz_itens")
+          .select(colunas)
+          .in("blitz_id", lote)
+          .order("blitz_id")
+          .order("item_id")
+          .range(de, ate),
+      ),
     );
   let leituraItens = await lerItens(`${colunasItem}, foto`);
   if (colunaAusente(leituraItens.error)) leituraItens = await lerItens(colunasItem);
@@ -772,14 +789,16 @@ async function carregarBlitzes(mes: string): Promise<BlitzResumo[]> {
     foto?: string | null;
   };
   const lerPessoas = (colunas: string) =>
-    lerTodas<LinhaPessoaBlitz>((de, ate) =>
-      db
-        .from("blitz_epi_pessoas")
-        .select(colunas)
-        .in("blitz_id", idsBlitz)
-        .neq("status", "ok")
-        .order("id")
-        .range(de, ate),
+    lerPorLotes(idsBlitz, (lote) =>
+      lerTodas<LinhaPessoaBlitz>((de, ate) =>
+        db
+          .from("blitz_epi_pessoas")
+          .select(colunas)
+          .in("blitz_id", lote)
+          .neq("status", "ok")
+          .order("id")
+          .range(de, ate),
+      ),
     );
   // Sem a migração da quantidade ou da foto a coluna não existe: lê sem ela (cada pendência vale 1 unidade, sem foto).
   const colunasPessoa = "id, blitz_id, item_id, colaborador, status";
@@ -2045,7 +2064,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   }
 
   // A blitz é registrada só pelo app de campo (/api/campo/blitz). O painel apenas consulta e exclui.
-  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await assinarFotos(await carregarBlitzes(lerMes(url))));
+  if (caminho === "/api/blitz" && metodo === "GET") return resposta(await assinarFotos(await carregarBlitzes(url.searchParams.get("mes") === "todos" ? null : lerMes(url))));
 
   const matchBlitz = caminho.match(/^\/api\/blitz\/(\d+)$/);
   if (matchBlitz && metodo === "DELETE") return removerBlitz(Number(matchBlitz[1]));

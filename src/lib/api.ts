@@ -143,7 +143,8 @@ export const api = {
   importarColaboradores: (arquivo: File) =>
     enviarArquivo<ResultadoImportacaoColaboradores>("/api/colaboradores/importar", "arquivo", arquivo),
 
-  blitzes: (mes: string) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes}`),
+  // mes nulo = todos os meses.
+  blitzes: (mes: string | null) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes ?? "todos"}`),
   removerBlitz: (id: number) => requisitar<void>(`/api/blitz/${id}`, { method: "DELETE" }),
 
   pendencias: (situacao: FiltroPendencias) => requisitar<ListaPendencias>(`/api/pendencias?situacao=${situacao}`),

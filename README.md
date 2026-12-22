@@ -100,6 +100,10 @@ O app de campo abre numa tela que pergunta **o que verificar**: **EPI** ou **EPC
 - **GOMAN, EPC**: em vez da lista de colaboradores, o app pede o **nome do encarregado**, com as mesmas sugestões e o mesmo pedido de cadastro. O nome é gravado como o único nome da blitz (`colaboradores`) e o histórico de Blitzes o mostra como **Encarregado**.
 - Precisa das migrações `20261108120000_blitz_escopo.sql` (coluna `blitzes.escopo` e parâmetro `p_escopo` em `registrar_blitz`) e `20261222100000_epi_quantidade.sql` (coluna `blitz_epi_pessoas.quantidade`). Sem a segunda, tudo funciona com 1 unidade por pendência de EPI, e uma Troca ou Faltante de EPI com mais de 1 unidade é recusada com a instrução de rodar a migração.
 
+## Aba Blitzes: período, dia e ordem
+
+A aba **Blitzes** abre no mês escolhido. O botão **Todos os meses** lista as blitz de todos os meses de uma vez (`GET /api/blitz?mes=todos`), e o seletor de mês fica apagado enquanto ele está ligado. O filtro **Dia** vale para qualquer data nesse modo, e **Ordem** alterna entre **Mais recentes primeiro** e **Mais antigas primeiro** (data e, no mesmo dia, a ordem de registro). Período, dia e ordem voltam como o usuário deixou ao recarregar a página.
+
 ## Inspetor e fotos de evidência
 
 Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracteres) e de **1 a 3 fotos** tiradas no fim da inspeção, como evidência.
