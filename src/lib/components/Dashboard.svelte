@@ -6,6 +6,7 @@
   import { formatarMes, formatarData, formatarPercentual, mesHoje, normalizarTexto, numero } from "../format";
   import { barra, cascata, numeroAnimado } from "../actions/animar";
   import { guardarEstado, lerEstado } from "../estado";
+  import Carregando from "./Carregando.svelte";
   import SeletorMes from "./SeletorMes.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
 
@@ -55,12 +56,19 @@
     if (ativo) carregar(mesSelecionado);
   });
 
+  // Mês cujos números estão na tela. Ao mudar de mês os números anteriores saem e entra a tela de carregamento.
+  let mesCarregado: string | null = null;
+
   async function carregar(mesSelecionado: string) {
+    if (mesCarregado !== mesSelecionado) dados = null;
     carregando = true;
     erro = null;
     try {
       const resultado = await api.dashboard(mesSelecionado);
-      if (mesSelecionado === mes) dados = resultado;
+      if (mesSelecionado === mes) {
+        dados = resultado;
+        mesCarregado = mesSelecionado;
+      }
     } catch (falha) {
       erro = falha instanceof Error ? falha.message : "Não foi possível carregar o dashboard.";
     } finally {
@@ -419,7 +427,8 @@
       </div>
     </div>
   {:else if !erro && carregando}
-    <div class="grade-kpi" aria-busy="true" aria-label="Carregando dashboard">
+    <Carregando mensagem={`Carregando o dashboard de ${formatarMes(mes)}...`} linhas={0} />
+    <div class="grade-kpi distancia" aria-hidden="true">
       {#each [0, 1, 2] as indicador (indicador)}
         <div class="kpi esqueleto-kpi">
           <span class="esqueleto" style="width: 60%"></span>

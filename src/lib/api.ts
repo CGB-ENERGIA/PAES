@@ -16,6 +16,7 @@ import type {
   ImportacaoBaixas,
 } from "./tipos";
 import { encerrarSessaoLocal, type Usuario } from "./sessao.svelte";
+import { iniciarChamada, terminarChamada } from "./carregamento.svelte";
 
 export class ErroApi extends Error {
   status?: number;
@@ -26,7 +27,17 @@ export class ErroSemConexao extends ErroApi {}
 
 const MENSAGEM_SEM_CONEXAO = "Não foi possível conectar ao servidor. Verifique a conexão e tente novamente.";
 
+// Toda chamada à API passa por aqui, e a barra de carregamento no topo acompanha as que estão em andamento.
 async function requisitar<T>(caminho: string, init?: RequestInit): Promise<T> {
+  iniciarChamada();
+  try {
+    return await requisitarSemContagem<T>(caminho, init);
+  } finally {
+    terminarChamada();
+  }
+}
+
+async function requisitarSemContagem<T>(caminho: string, init?: RequestInit): Promise<T> {
   let resposta: Response;
   try {
     resposta = await fetch(caminho, {

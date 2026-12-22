@@ -7,6 +7,7 @@
   import Equipes from "./lib/components/Equipes.svelte";
   import Usuarios from "./lib/components/Usuarios.svelte";
   import Controle from "./lib/components/Controle.svelte";
+  import BarraCarregando from "./lib/components/BarraCarregando.svelte";
   import Avisos from "./lib/components/Avisos.svelte";
   import Login from "./lib/components/Login.svelte";
   import IconeTema from "./lib/components/IconeTema.svelte";
@@ -279,6 +280,7 @@
   </main>
 {/if}
 
+<BarraCarregando />
 <Avisos />
 
 <style>

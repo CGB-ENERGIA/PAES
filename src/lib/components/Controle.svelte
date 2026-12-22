@@ -9,6 +9,7 @@
   import { formatarData, moeda, normalizarTexto, numero } from "../format";
   import { numeroAnimado } from "../actions/animar";
   import Termometro from "./Termometro.svelte";
+  import Carregando from "./Carregando.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
   import ImportarBaixas from "./ImportarBaixas.svelte";
   import { gerarImagem, gerarVideo, salvarArquivo, videoDisponivel } from "../imagemMulta";
@@ -660,7 +661,7 @@
     </div>
 
     {#if carregando && !carregou}
-      <p class="texto-suave distancia" aria-busy="true">Carregando pendências...</p>
+      <Carregando mensagem="Carregando as pendências..." linhas={4} />
     {:else if carregou && equipes.length === 0}
       <p class="texto-suave distancia">
         {pendencias.length === 0

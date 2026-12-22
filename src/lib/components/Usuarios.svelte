@@ -7,6 +7,7 @@
   import { mostrarAviso } from "../avisos.svelte";
   import { sessao } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
+  import Carregando from "./Carregando.svelte";
 
   interface Props {
     ativo: boolean;
@@ -307,7 +308,7 @@
   {/if}
 
   {#if carregando && !carregou}
-    <p class="texto-suave distancia" aria-busy="true">Carregando usuários...</p>
+    <Carregando mensagem="Carregando os usuários..." linhas={4} />
   {:else if carregou && visiveis.length === 0}
     <p class="texto-suave distancia">Nenhum usuário encontrado.</p>
   {:else if visiveis.length > 0}

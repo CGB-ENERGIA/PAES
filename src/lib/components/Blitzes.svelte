@@ -8,6 +8,7 @@
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
+  import Carregando from "./Carregando.svelte";
   import SeletorMes from "./SeletorMes.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
 
@@ -79,12 +80,21 @@
     if (ativo) carregar(mesSelecionado);
   });
 
+  // Mês cuja lista está na tela. Ao mudar de mês a lista anterior sai e entra a tela de carregamento, em vez de
+  // mostrar blitzes de outro mês (ou "nenhuma blitz") enquanto a nova lista não chega.
+  let mesCarregado: string | null = null;
+
   async function carregar(mesSelecionado: string) {
+    if (mesCarregado !== mesSelecionado) {
+      historico = [];
+      carregou = false;
+    }
     carregando = true;
     try {
       const lista = await api.blitzes(mesSelecionado);
       if (mesSelecionado !== mes) return;
       historico = lista;
+      mesCarregado = mesSelecionado;
       erro = null;
       carregou = true;
     } catch (falha) {
@@ -181,14 +191,7 @@
   {/if}
 
   {#if carregando && !carregou}
-    <div class="lista-blitz distancia" aria-busy="true" aria-label="Carregando blitzes">
-      {#each [0, 1, 2] as linha (linha)}
-        <div class="cartao-blitz esqueleto-cartao">
-          <span class="esqueleto" style="width: 32%"></span>
-          <span class="esqueleto" style="width: 58%"></span>
-        </div>
-      {/each}
-    </div>
+    <Carregando mensagem={`Carregando as blitzes de ${formatarMes(mes)}...`} />
   {:else if carregou && historico.length === 0}
     <p class="texto-suave distancia">
       Nenhuma blitz registrada em {formatarMes(mes)}. As blitzes feitas no app de campo aparecem aqui.
@@ -421,12 +424,6 @@
     margin: 0;
     padding-bottom: 10px;
     font-size: 0.92rem;
-  }
-
-  .esqueleto-cartao {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
   }
 
   .lista-blitz {
