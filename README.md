@@ -125,13 +125,13 @@ Do topo para baixo: a **faixa de indicadores** (pendências em aberto, que leva 
 
 A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido (item trocado ou entregue).
 
-- A página começa por uma **faixa de totais** (em aberto, valor em aberto, Faltante, Troca e Resolvidas, com os valores em R$), que segue os filtros e vale para a lista de equipes e, dentro de uma equipe, para os membros. Depois vêm os filtros, num bloco, e a lista, em linhas separadas por fios.
-- EPI de blitz feita no app de campo aparece por colaborador; EPC aparece por equipe.
-- Filtros: em aberto, resolvidas ou todas; busca por equipe, colaborador ou material; processo, situação e grupo.
-- Cada equipe mostra **quem fez a inspeção** (o inspetor da última blitz) e cada pendência traz o inspetor da blitz de origem. Blitz de antes da exigência do nome aparecem sem inspetor.
-- Abaixo de **Faltante** e de **Troca** aparece o **valor em R$ ainda em aberto**: preço do item no catálogo × quantidade, somando só o que não foi resolvido. Vale para a lista de equipes, para a linha de total e para os colaboradores de cada equipe. Item sem preço no catálogo conta como R$ 0,00 e é marcado "sem preço" no detalhe.
-- **Detalhar valores** (botão ao lado de cada linha) abre o detalhe de Faltante e de Troca separado em **EPI** e **EPC**, com cada material, a quantidade e o valor.
-- Ao abrir uma equipe, a seção recolhida **Evidência das inspeções** mostra as fotos de evidência (1 a 3) de cada blitz dela que gerou pendência, com a data e o inspetor; clique numa foto para abrir em tamanho real. A lista de pendências devolve essas fotos em `evidencias`, por código de blitz, com links assinados de 1 hora.
+- A página é uma **lista à esquerda** e, à direita, os **itens** do que foi escolhido nela. A lista pode ser **por equipe** (o que falta nesta equipe) ou **por material** (quem precisa deste material, com o total de unidades), e pode ser ordenada por mais itens, mais antigas, maior valor ou nome. No celular aparece uma coisa de cada vez.
+- **Resolver** fica em cada item. Marcando as caixas (ou a do título do bloco, que marca todos), dá para resolver vários de uma vez. Depois de resolver ou reabrir aparece **Desfazer** por 15 segundos. Só os itens alterados são atualizados; a lista não é recarregada.
+- Filtros: em aberto, resolvidas ou todas; busca por equipe, pessoa ou material (palavras em qualquer ordem); Faltante, Troca, há mais de 15 dias, EPI ou EPC e processo. Cada opção mostra quantos itens traria. O texto do topo diz quantos itens, em quantas equipes e o valor (preço do catálogo × quantidade), sempre com os filtros atuais.
+- Quando os filtros escondem itens em aberto da equipe escolhida, a página avisa quantos são.
+- Na equipe, os itens ficam em blocos: os da equipe (EPC) e os de cada colaborador (EPI). Cada item mostra a data da blitz, quem inspecionou, a observação, a foto da troca, o valor e há quantos dias está em aberto (em destaque depois de 15).
+- **Fotos das inspeções** (recolhida) mostra a evidência de cada blitz da equipe. A lista de pendências devolve essas fotos em `evidencias`, por código de blitz, com links assinados de 1 hora.
+- A **Multa** fica no topo, em `MultaControle.svelte`, com a explicação, o termômetro e a arte para o WhatsApp no "?". Ela não segue os filtros.
 - Botão **Exportar planilha** gera um `.xlsx` com o filtro de situação escolhido, incluindo as colunas Inspetor e Valor (R$).
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
 - Na tabela **Equipes que participaram** do Dashboard, a equipe com Troca ou Faltante na última blitz mostra **N em aberto** (e quantas já foram resolvidas) ou **Regularizada** com o dia da última resolução, quando o Controle não tem mais nada em aberto dela (de qualquer blitz). Um filtro acima da tabela separa **Com pendência em aberto**, **Regularizadas** e **Todos OK**.
