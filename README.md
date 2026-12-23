@@ -159,6 +159,7 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - Na equipe, os itens ficam em blocos: os da equipe (EPC) e os de cada colaborador (EPI). Cada item mostra a data da blitz, quem inspecionou, a observação, a foto da troca, o valor e há quantos dias está em aberto (em destaque depois de 15).
 - **Fotos das inspeções** (recolhida) mostra a evidência de cada blitz da equipe. A lista de pendências devolve essas fotos em `evidencias`, por código de blitz, com links assinados de 1 hora.
 - A **Multa** fica no topo, em `MultaControle.svelte`, com a explicação, o termômetro e a arte para o WhatsApp no "?". Ela não segue os filtros.
+- **Importar baixas** reconhece a equipe pelo prefixo atual ou pelo **antigo**, que o GPM continua usando ("SMT002/LIGAÇÃO NOVA", ou só "SMT002", é a `MA-SMT-M001M`). A ligação é o campo Prefixo antigo do cadastro de equipes. Se nenhuma coluna tiver nome conhecido para a equipe, vale a que mais tem prefixos. Quando duas equipes têm o mesmo prefixo antigo, item da equipe não é resolvido: a prévia mostra a linha com o motivo.
 - Botão **Exportar planilha** gera um `.xlsx` com o filtro de situação escolhido, incluindo as colunas Inspetor e Valor (R$).
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
 - Precisa da migração `supabase/migrations/20261106100000_pendencias_resolvidas.sql`, rodada no SQL Editor depois das anteriores. Sem ela, a aba mostra um aviso e o Dashboard continua funcionando sem esse indicador.

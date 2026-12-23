@@ -52,7 +52,7 @@ import {
 import { db, lerTodas } from "./db";
 import { ErroValidacao } from "./erros";
 import { repeticoes, semRepetidas } from "./pendencias";
-import { casarBaixas, lerPlanilhaBaixas } from "./baixas";
+import { casarBaixas, lerPlanilhaBaixas, reconhecedor } from "./baixas";
 import {
   atualizarItem,
   catalogoParaCampo,
@@ -1704,9 +1704,11 @@ async function importarBaixas(req: Request, url: URL, usuario: UsuarioSessao): P
     throw new ErroValidacao(`O arquivo não pode passar de ${Math.round(TAMANHO_MAXIMO_IMPORTACAO / 1_000_000)} MB.`);
   }
 
+  // O GPM continua com os prefixos antigos: a tabela do cadastro diz qual é a equipe de hoje.
+  const reconhecer = reconhecedor(await listarEquipes());
   let leitura: ReturnType<typeof lerPlanilhaBaixas>;
   try {
-    leitura = lerPlanilhaBaixas(new Uint8Array(await arquivo.arrayBuffer()));
+    leitura = lerPlanilhaBaixas(new Uint8Array(await arquivo.arrayBuffer()), reconhecer);
   } catch {
     throw new ErroValidacao("Não foi possível ler a planilha. Confira se é um arquivo .xlsx válido.");
   }
@@ -1718,7 +1720,7 @@ async function importarBaixas(req: Request, url: URL, usuario: UsuarioSessao): P
     throw new ErroValidacao(`A planilha tem mais de ${LIMITE_LINHAS_IMPORTACAO} linhas. Importe em partes menores.`);
   }
 
-  const { resolver, ignoradas } = casarBaixas(leitura.linhas, await carregarPendencias());
+  const { resolver, ignoradas } = casarBaixas(leitura.linhas, await carregarPendencias(), reconhecer);
   const aplicar = url.searchParams.get("aplicar") === "1";
   if (aplicar) {
     const por = `${usuario.nome} (planilha de baixas)`;

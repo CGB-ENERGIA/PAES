@@ -4,13 +4,14 @@
 // Regra para resolver uma pendência aberta:
 //  - mesmo material (nome igual, sem diferenciar acento, maiúscula, espaço ou pontuação, e sem contar o tamanho de
 //    roupa ou calçado no fim: "Bota Dielétrica Tamanho 39" resolve "Bota Dielétrica");
-//  - entregue à equipe da pendência (item da equipe, ou do colaborador que recebeu) ou ao colaborador dela;
+//  - entregue à equipe da pendência (item da equipe, ou do colaborador que recebeu) ou ao colaborador dela. A equipe pode
+//    vir com o prefixo atual ou com o antigo, que é o que o GPM continua usando ("SMT002/LIGAÇÃO NOVA");
 //  - com data de baixa no dia da blitz ou depois (entrega anterior à inspeção não conta);
 //  - somando quantidade suficiente (entrega parcial não resolve).
 
 import * as XLSX from "xlsx";
 import { normalizarTexto } from "../src/lib/format";
-import type { BaixaIgnorada, BaixaResolvida, Pendencia } from "../src/lib/tipos";
+import type { BaixaIgnorada, BaixaResolvida, Equipe, Pendencia } from "../src/lib/tipos";
 
 export interface LinhaBaixa {
   numero: number;
@@ -35,6 +36,31 @@ const COLUNAS: Record<"alvo" | "recebedor" | "material" | "quantidade" | "data",
 
 // Texto para comparar: sem acento, em maiúscula nem pontuação.
 const chave = (texto: string) => normalizarTexto(texto).replace(/[^a-z0-9]+/g, "");
+
+// Diz de que equipe (prefixo atual) é o que está escrito na planilha. Vazio: não é prefixo conhecido.
+export type Reconhecer = (alvo: string) => string[];
+
+// Vale o prefixo atual, o antigo inteiro ("SMT002/LIGAÇÃO NOVA") e só o código antigo ("SMT002"), nesta ordem. Um prefixo
+// antigo pode ter sido de duas equipes: aí voltam as duas.
+export function reconhecedor(equipes: Pick<Equipe, "prefixo" | "prefixoAntigo">[]): Reconhecer {
+  const atuais = new Map<string, string[]>();
+  const inteiros = new Map<string, string[]>();
+  const codigos = new Map<string, string[]>();
+  const juntar = (mapa: Map<string, string[]>, texto: string, prefixo: string) => {
+    const k = chave(texto);
+    if (k) mapa.set(k, [...(mapa.get(k) ?? []), prefixo]);
+  };
+  for (const { prefixo, prefixoAntigo } of equipes) {
+    juntar(atuais, prefixo, prefixo);
+    if (!prefixoAntigo) continue;
+    juntar(inteiros, prefixoAntigo, prefixo);
+    juntar(codigos, prefixoAntigo.split("/")[0], prefixo);
+  }
+  return (alvo) => {
+    const k = chave(alvo);
+    return atuais.get(k) ?? inteiros.get(k) ?? codigos.get(k) ?? [];
+  };
+}
 
 const dois = (valor: number) => String(valor).padStart(2, "0");
 
@@ -70,8 +96,18 @@ export interface Leitura {
   invalidas: BaixaIgnorada[];
 }
 
+// Sem uma coluna com nome conhecido para a equipe (a planilha pode vir direto do GPM), vale a que mais tem prefixos.
+function colunaDeEquipe(brutas: Record<string, unknown>[], cabecalhos: string[], reconhecer: Reconhecer): string | undefined {
+  const contagem = cabecalhos.map((cabecalho) => ({
+    cabecalho,
+    total: brutas.filter((bruta) => reconhecer(String(bruta[cabecalho] ?? "")).length > 0).length,
+  }));
+  const melhor = contagem.sort((a, b) => b.total - a.total)[0];
+  return melhor && melhor.total > 0 ? melhor.cabecalho : undefined;
+}
+
 // Usa a primeira aba que tenha as colunas de equipe, material e data. Devolve null se nenhuma tiver.
-export function lerPlanilhaBaixas(bytes: Uint8Array): Leitura | null {
+export function lerPlanilhaBaixas(bytes: Uint8Array, reconhecer: Reconhecer): Leitura | null {
   const livro = XLSX.read(bytes, { type: "array" });
   for (const nomeAba of livro.SheetNames) {
     const brutas = XLSX.utils.sheet_to_json<Record<string, unknown>>(livro.Sheets[nomeAba], { defval: "" });
@@ -80,7 +116,7 @@ export function lerPlanilhaBaixas(bytes: Uint8Array): Leitura | null {
     const achar = (opcoes: string[]) =>
       opcoes.map((opcao) => cabecalhos.find((c) => normalizarTexto(c).trim() === opcao)).find(Boolean);
     const coluna = {
-      alvo: achar(COLUNAS.alvo),
+      alvo: achar(COLUNAS.alvo) ?? colunaDeEquipe(brutas, cabecalhos, reconhecer),
       recebedor: achar(COLUNAS.recebedor),
       material: achar(COLUNAS.material),
       quantidade: achar(COLUNAS.quantidade),
@@ -117,10 +153,13 @@ export function lerPlanilhaBaixas(bytes: Uint8Array): Leitura | null {
 }
 
 // A linha foi entregue a quem deve receber esta pendência? (sem olhar data nem quantidade)
-function destino(linha: LinhaBaixa, p: Pendencia): boolean {
-  const alvo = chave(linha.alvo);
-  if (alvo === chave(p.prefixo)) return !p.colaborador || chave(linha.recebedor) === chave(p.colaborador);
-  return !!p.colaborador && alvo === chave(p.colaborador);
+function destino(linha: LinhaBaixa, p: Pendencia, reconhecer: Reconhecer): boolean {
+  const equipes = reconhecer(linha.alvo);
+  if (equipes.includes(p.prefixo)) {
+    // Com o nome de quem recebeu não há dúvida. Item da equipe não se resolve por um prefixo antigo de duas equipes.
+    return p.colaborador ? chave(linha.recebedor) === chave(p.colaborador) : equipes.length === 1;
+  }
+  return !!p.colaborador && chave(linha.alvo) === chave(p.colaborador);
 }
 
 // Tamanho de roupa ou calçado no fim do nome: "Tam 42/44.M", "Tam 3.M", "Tam GG", "Tamanho 39". O almoxarifado dá
@@ -138,7 +177,7 @@ export interface Casamento {
   ignoradas: BaixaIgnorada[];
 }
 
-export function casarBaixas(linhas: LinhaBaixa[], pendencias: Pendencia[]): Casamento {
+export function casarBaixas(linhas: LinhaBaixa[], pendencias: Pendencia[], reconhecer: Reconhecer): Casamento {
   const ordenadas = [...linhas].sort((a, b) => a.momento.localeCompare(b.momento));
   const saldo = new Map(ordenadas.map((linha) => [linha.numero, linha.quantidade]));
   const usadas = new Set<number>();
@@ -152,7 +191,7 @@ export function casarBaixas(linhas: LinhaBaixa[], pendencias: Pendencia[]): Casa
 
   for (const p of abertas) {
     const candidatas = ordenadas.filter(
-      (l) => saldo.get(l.numero)! > 0 && l.dia >= p.data && mesmoMaterial(l, p) && destino(l, p),
+      (l) => saldo.get(l.numero)! > 0 && l.dia >= p.data && mesmoMaterial(l, p) && destino(l, p, reconhecer),
     );
     const disponivel = candidatas.reduce((soma, l) => soma + saldo.get(l.numero)!, 0);
     if (candidatas.length === 0) continue;
@@ -189,13 +228,15 @@ export function casarBaixas(linhas: LinhaBaixa[], pendencias: Pendencia[]): Casa
   const ignoradas: BaixaIgnorada[] = [];
   for (const l of linhas) {
     if (usadas.has(l.numero)) continue;
-    const doDestino = pendencias.filter((p) => destino(l, p));
+    const equipes = reconhecer(l.alvo);
+    const doDestino = pendencias.filter((p) => destino(l, p, reconhecer));
     const doMaterial = doDestino.filter((p) => mesmoMaterial(l, p));
     let motivo: string;
     if (parciais.has(l.numero)) motivo = "quantidade entregue menor que a pendência";
     else if (doMaterial.some((p) => p.resolvidaEm === null && p.data > l.dia)) motivo = "entregue antes da inspeção";
     else if (doMaterial.some((p) => p.resolvidaEm !== null)) motivo = "pendência já resolvida";
     else if (doMaterial.length > 0) motivo = "já atendida por outra linha";
+    else if (equipes.length > 1) motivo = `prefixo antigo de duas equipes (${equipes.join(" e ")})`;
     else if (doDestino.length === 0) motivo = "equipe ou colaborador sem pendência";
     else motivo = "material não está entre as pendências";
     ignoradas.push({ linha: l.numero, alvo: l.alvo, material: l.material, dia: l.dia, motivo });
