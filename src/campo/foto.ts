@@ -1,7 +1,7 @@
 import { FOTO_TAMANHO_MAXIMO } from "../lib/compartilhado";
 
-// Foto da câmera do celular costuma passar de 4 MB. Antes de guardar ou enviar, ela é redesenhada em JPEG menor:
-// o lado maior fica em até 1600 px e a qualidade cai até o arquivo caber no limite do servidor.
+// Antes de guardar ou enviar, a foto vira um JPEG menor: o lado maior fica em até 1600 px e a qualidade cai até o arquivo
+// caber no limite do servidor.
 const LADO_MAXIMO = 1600;
 const QUALIDADES = [0.8, 0.65, 0.5, 0.35];
 
@@ -9,32 +9,44 @@ function paraJpeg(canvas: HTMLCanvasElement, qualidade: number): Promise<Blob | 
   return new Promise((resolver) => canvas.toBlob(resolver, "image/jpeg", qualidade));
 }
 
-export async function reduzirFoto(arquivo: File): Promise<Blob> {
-  if (!arquivo.type.startsWith("image/")) throw new Error("O arquivo escolhido não é uma imagem.");
-
-  let imagem: ImageBitmap;
+// Redesenha a imagem (uma foto ou o quadro atual da câmera) já no tamanho final.
+export async function jpegReduzido(origem: CanvasImageSource, largura: number, altura: number): Promise<Blob> {
+  const escala = Math.min(1, LADO_MAXIMO / Math.max(largura, altura));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(largura * escala));
+  canvas.height = Math.max(1, Math.round(altura * escala));
   try {
-    // "from-image" aplica a rotação gravada pela câmera; sem isso a foto de retrato sairia deitada.
-    imagem = await createImageBitmap(arquivo, { imageOrientation: "from-image" });
-  } catch {
-    throw new Error("Não foi possível ler esta foto. Tire outra.");
-  }
-
-  try {
-    const escala = Math.min(1, LADO_MAXIMO / Math.max(imagem.width, imagem.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(imagem.width * escala));
-    canvas.height = Math.max(1, Math.round(imagem.height * escala));
     const contexto = canvas.getContext("2d");
     if (!contexto) throw new Error("Não foi possível preparar a foto.");
-    contexto.drawImage(imagem, 0, 0, canvas.width, canvas.height);
-
+    contexto.drawImage(origem, 0, 0, canvas.width, canvas.height);
     for (const qualidade of QUALIDADES) {
       const blob = await paraJpeg(canvas, qualidade);
       if (blob && blob.size <= FOTO_TAMANHO_MAXIMO) return blob;
     }
     throw new Error("A foto ficou grande demais. Tire outra.");
   } finally {
-    imagem.close();
+    // Devolve a memória do desenho na hora, sem esperar o navegador.
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+}
+
+// Foto vinda da câmera do celular. Uma de 50 megapixels ocupa uns 200 MB aberta por inteiro, então ela não é decodificada
+// antes: o navegador a abre só ao desenhar, e pode fazer isso já perto do tamanho final. A rotação gravada pela câmera é
+// aplicada por ele.
+export async function reduzirFoto(arquivo: File): Promise<Blob> {
+  if (!arquivo.type.startsWith("image/")) throw new Error("O arquivo escolhido não é uma imagem.");
+  const url = URL.createObjectURL(arquivo);
+  const imagem = new Image();
+  try {
+    await new Promise<void>((resolver, rejeitar) => {
+      imagem.onload = () => resolver();
+      imagem.onerror = () => rejeitar(new Error("Não foi possível ler esta foto. Tire outra."));
+      imagem.src = url;
+    });
+    return await jpegReduzido(imagem, imagem.naturalWidth, imagem.naturalHeight);
+  } finally {
+    imagem.src = "";
+    URL.revokeObjectURL(url);
   }
 }
