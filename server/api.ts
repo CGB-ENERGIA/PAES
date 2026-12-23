@@ -809,7 +809,8 @@ async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
   // Sem as migrações do escopo e do inspetor/fotos as colunas não existem: lê sem elas, tratando todas as blitz como
   // completas e sem evidência.
   const base = "id, data, processo, prefixo, tipo_id, colaboradores";
-  let leitura = await lerBlitzes(`${base}, escopo, inspetor, fotos`);
+  let leitura = await lerBlitzes(`${base}, escopo, inspetor, fotos, nao_se_aplica`);
+  if (leitura.error?.code === "42703") leitura = await lerBlitzes(`${base}, escopo, inspetor, fotos`);
   if (leitura.error?.code === "42703") leitura = await lerBlitzes(`${base}, escopo`);
   if (leitura.error?.code === "42703") leitura = await lerBlitzes(base);
   if (leitura.error) throw leitura.error;
@@ -823,6 +824,7 @@ async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
     escopo?: EscopoBlitz;
     inspetor?: string | null;
     fotos?: unknown;
+    nao_se_aplica?: number[];
   }>;
   if (blitzes.length === 0) return [];
   const catalogo = await obterCatalogo();
@@ -935,6 +937,11 @@ async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
         .filter((caminho): caminho is string => typeof caminho === "string")
         .map((caminho) => ({ caminho })),
       totalItens: itensBlitz.length,
+      naoSeAplica: (blitz.nao_se_aplica ?? []).map((itemId) => ({
+        itemId,
+        descricao: catalogo.porId.get(itemId)?.descricao ?? `Item ${itemId}`,
+        grupo: catalogo.porId.get(itemId)?.grupo ?? "EPC",
+      })),
       naoConformes: naoConformes.length,
       conforme: naoConformes.length === 0,
       itensNaoConformes: naoConformes,
@@ -1038,7 +1045,16 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
     vistos.add(item.itemId);
   }
 
-  const faltando = [...esperados].filter((id) => !vistos.has(id));
+  // N/A: vale como resposta, mas não junto com outra para o mesmo item.
+  const doEscopo = new Set(doTipo.filter((item) => (item.grupo === "EPC" ? incluiEpc : incluiEpi)).map((item) => item.id));
+  const semAplicar = new Set<number>();
+  for (const id of Array.isArray(corpo.naoSeAplica) ? corpo.naoSeAplica : []) {
+    if (!doEscopo.has(id)) throw new ErroValidacao(`O item ${String(id)}, marcado como N/A, não pertence a esta blitz.`);
+    if (vistos.has(id)) throw new ErroValidacao(`O item ${id} foi marcado como N/A e respondido ao mesmo tempo.`);
+    semAplicar.add(id);
+  }
+
+  const faltando = [...esperados].filter((id) => !vistos.has(id) && !semAplicar.has(id));
   if (faltando.length > 0) {
     throw new ErroValidacao(`Informe a quantidade encontrada de ${faltando.length} item(ns).`);
   }
@@ -1059,7 +1075,22 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
     foto: fotoDaTroca(item.foto, exigeFotoTroca && item.naoConforme > 0, item.naoConforme > 0, item.itemId),
   }));
   const { inspetor, fotos } = validarEvidencia(corpo);
-  const base = { idCliente: idCliente ?? undefined, data, processo, prefixo, tipoId, colaboradores, escopo, inspetor, fotos };
+  const base = {
+    idCliente: idCliente ?? undefined,
+    data,
+    processo,
+    prefixo,
+    tipoId,
+    colaboradores,
+    escopo,
+    inspetor,
+    fotos,
+    naoSeAplica: [...semAplicar].sort((a, b) => a - b),
+  };
+  const semNadaVerificado = "Todos os itens estão como N/A. Responda ao menos um.";
+  if (semAplicar.size > 0 && itensEnviados.length === 0 && !(Array.isArray(corpo.pessoas) && corpo.pessoas.length > 0)) {
+    throw new ErroValidacao(semNadaVerificado);
+  }
   if (!porPessoa) return { ...base, itens: itensEnviados };
 
   // Blitz só de EPC não leva EPI por colaborador.
@@ -1071,7 +1102,7 @@ function validarBlitz(corpo: Partial<NovaBlitz>, catalogo: Catalogo): NovaBlitz 
   }
 
   // Totais de EPI derivados do detalhe por pessoa: encontrado = presente (OK ou Troca), defeito = Troca.
-  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo, tipoId, exigeFotoTroca);
+  const pessoas = validarPessoas(corpo.pessoas, colaboradores, doTipo, exigidosDoTipo, tipoId, exigeFotoTroca, semAplicar);
   // A quantidade é por colaborador (de 1 até o exigido por pessoa). Sem ela (app antigo no celular), vale o exigido todo.
   const itensEpi = doTipo
     .filter((item) => item.grupo === "EPI" && pessoas.some((p) => p.itemId === item.id))
@@ -1107,6 +1138,7 @@ function validarPessoas(
   exigidosDoTipo: ItemCatalogo[],
   tipoId: string,
   exigeFotoTroca: boolean,
+  semAplicar: Set<number>,
 ): PessoaItem[] {
   if (!Array.isArray(bruto)) throw new ErroValidacao("Detalhe de EPI inválido.");
   const porId = new Map(doTipo.map((item) => [item.id, item]));
@@ -1123,6 +1155,7 @@ function validarPessoas(
     if (typeof itemId !== "number" || !epis.has(itemId)) {
       throw new ErroValidacao(`O item ${String(itemId)} não é um EPI deste tipo de equipe.`);
     }
+    if (semAplicar.has(itemId)) throw new ErroValidacao(`O item ${itemId} foi marcado como N/A e respondido ao mesmo tempo.`);
     if (status !== "ok" && status !== "faltante" && status !== "troca") {
       throw new ErroValidacao("Situação de EPI inválida.");
     }
@@ -1148,11 +1181,27 @@ function validarPessoas(
       ...(foto === undefined ? {} : { foto }),
     });
   }
-  const faltando = [...nomes].flatMap((nome) => [...episExigidos].filter((id) => !vistos.has(`${nome}|${id}`)));
+  const faltando = [...nomes].flatMap((nome) => [...episExigidos].filter((id) => !semAplicar.has(id) && !vistos.has(`${nome}|${id}`)));
   if (faltando.length > 0) {
     throw new ErroValidacao(`Falta informar ${faltando.length} EPI(s) de colaborador.`);
   }
   return pessoas;
+}
+
+const MENSAGEM_SEM_MIGRACAO_NA =
+  "A opção N/A ainda não está ativa no banco. Rode a migração 20261223140000_blitz_nao_se_aplica.sql no Supabase.";
+
+// O banco já tem onde guardar o N/A? Depois do primeiro sim não pergunta mais; um não vale por alguns segundos, para a
+// migração passar a valer sem reiniciar.
+const ESPERA_SEM_COLUNA_NA_MS = 15_000;
+let colunaNa: { existe: boolean; conferidaEm: number } | null = null;
+
+async function aceitaNaoSeAplica(): Promise<boolean> {
+  if (colunaNa && (colunaNa.existe || Date.now() - colunaNa.conferidaEm < ESPERA_SEM_COLUNA_NA_MS)) return colunaNa.existe;
+  const { error } = await db.from("blitzes").select("nao_se_aplica").limit(1);
+  if (error && !colunaAusente(error)) throw error;
+  colunaNa = { existe: !error, conferidaEm: Date.now() };
+  return colunaNa.existe;
 }
 
 const MENSAGEM_SEM_MIGRACAO_QUANTIDADE =
@@ -1252,6 +1301,9 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
     await conferirFotos(blitz.fotos ?? []);
   }
 
+  const naoSeAplica = blitz.naoSeAplica ?? [];
+  if (naoSeAplica.length > 0 && !(await aceitaNaoSeAplica())) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO_NA, 503);
+
   // Fotos das Trocas: confere as colunas antes de gravar e, mais abaixo, grava os caminhos depois do registro.
   const fotosDosItens = blitz.itens.filter((item) => item.foto);
   const fotosDasPessoas = (blitz.pessoas ?? []).filter((p) => p.foto);
@@ -1313,6 +1365,10 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
   }
 
   const id = Number(data);
+  if (naoSeAplica.length > 0) {
+    const { error: erroNa } = await db.from("blitzes").update({ nao_se_aplica: naoSeAplica }).eq("id", id);
+    if (erroNa) throw erroNa;
+  }
   // Gravada depois do registro, como o inspetor, para não mexer na função do banco; repetir é seguro.
   for (let inicio = 0; inicio < comQuantidade.length; inicio += 10) {
     const resultados = await Promise.all(
@@ -2169,7 +2225,10 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
 
   // App de campo (/campo): sem login. Só lê o prefixo, o tipo e o processo das equipes e grava blitz.
   if (metodo === "GET" && caminho === "/api/campo/equipes") return resposta(await listarEquipesCampo());
-  if (metodo === "GET" && caminho === "/api/campo/materiais") return resposta(catalogoParaCampo(await obterCatalogo()));
+  if (metodo === "GET" && caminho === "/api/campo/materiais") {
+    const [catalogo, naoSeAplica] = await Promise.all([obterCatalogo(), aceitaNaoSeAplica()]);
+    return resposta({ ...catalogoParaCampo(catalogo), naoSeAplica });
+  }
   if (metodo === "GET" && caminho === "/api/campo/colaboradores") return resposta(await listarColaboradoresAprovados());
   if (metodo === "POST" && caminho === "/api/campo/colaboradores") {
     limitarEnviosCampo(req);

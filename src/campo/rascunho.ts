@@ -7,7 +7,7 @@ import type { EquipeCampo } from "./api";
 // lá, ficam num banco do navegador, cada uma guardada assim que é tirada.
 
 export interface EscolhaGuardada {
-  situacao: "ok" | "nao_ok" | "faltante";
+  situacao: "ok" | "nao_ok" | "faltante" | "na";
   quantidade: number;
   observacao: string;
 }

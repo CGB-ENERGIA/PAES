@@ -23,7 +23,7 @@
   import { aoTerNovaVersao } from "./pwa";
   import { apagarRascunho, fotosDoRascunho, guardarRascunho, lerRascunho, type Rascunho } from "./rascunho";
 
-  type Situacao = "ok" | "nao_ok" | "faltante";
+  type Situacao = "ok" | "nao_ok" | "faltante" | "na";
   interface Escolha {
     situacao: Situacao;
     quantidade: number;
@@ -36,11 +36,13 @@
   const arquivo = materiaisJson as Materiais;
   let materiais = $state<MateriaisCampo>({ tipos: arquivo.tipos, itens: arquivo.itens, versao: null });
   const LIMITE_COLABORADORES = 30;
-  const opcoes: { valor: Situacao; rotulo: string }[] = [
+  // N/A (não se aplica) só aparece quando o servidor já sabe guardar.
+  const opcoes = $derived<{ valor: Situacao; rotulo: string }[]>([
     { valor: "ok", rotulo: "OK" },
     { valor: "nao_ok", rotulo: "Troca" },
     { valor: "faltante", rotulo: "Faltante" },
-  ];
+    ...(materiais.naoSeAplica ? [{ valor: "na" as const, rotulo: "N/A" }] : []),
+  ]);
 
   let equipes = $state<EquipeCampo[]>([]);
   let online = $state(navigator.onLine);
@@ -234,6 +236,8 @@
   );
   const respondidos = $derived(itensDoModo.filter((item) => escolhas[item.id]).length);
   const faltam = $derived(itensDoModo.length - respondidos);
+  // Uma blitz com tudo N/A não verificou nada.
+  const tudoNa = $derived(itensDoModo.length > 0 && itensDoModo.every((item) => escolhas[item.id]?.situacao === "na"));
   // Itens em Troca ainda sem a foto do item.
   const semFotoTroca = $derived(
     itensDoModo.filter((item) => escolhas[item.id]?.situacao === "nao_ok" && !fotosTroca[item.id]).length,
@@ -267,6 +271,7 @@
       nomesDaBlitz.length > 0 &&
       itensDoModo.length > 0 &&
       faltam === 0 &&
+      !tudoNa &&
       semFotoTroca === 0 &&
       inspetorValido &&
       fotos.length >= FOTOS_MINIMO &&
@@ -282,6 +287,7 @@
     if (nomesDaBlitz.length === 0) lista.push(porEncarregado ? "encarregado" : "colaborador");
     if (!inspetorValido) lista.push("inspetor");
     if (tipoId && faltam > 0) lista.push(`${faltam} ${faltam === 1 ? "item" : "itens"}`);
+    if (tudoNa) lista.push("um item que não seja N/A");
     if (semFotoTroca > 0) lista.push(`${semFotoTroca} ${semFotoTroca === 1 ? "foto de troca" : "fotos de troca"}`);
     if (fotos.length < FOTOS_MINIMO || processandoFoto) lista.push("foto");
     return lista;
@@ -307,7 +313,8 @@
   // Converte a escolha da tela nas duas contagens que o servidor usa para derivar o status do item.
   function paraEnvio(item: ItemCampo): NovoItemBlitz | null {
     const escolha = escolhas[item.id];
-    if (!escolha) return null;
+    // N/A vai numa lista à parte.
+    if (!escolha || escolha.situacao === "na") return null;
     const exigida = exigidaDe(item);
     const observacao = escolha.observacao.trim() || undefined;
     if (escolha.situacao === "ok") return { itemId: item.id, encontrada: exigida, naoConforme: 0 };
@@ -325,7 +332,7 @@
   }
 
   // Situação de EPI no formato do servidor: Não OK vira Troca.
-  function situacaoEpi(situacao: Situacao): SituacaoEpi {
+  function situacaoEpi(situacao: Exclude<Situacao, "na">): SituacaoEpi {
     return situacao === "nao_ok" ? "troca" : situacao;
   }
 
@@ -333,8 +340,8 @@
     antesDaMarcacao = null;
     const atual = escolhas[item.id];
     const exigida = exigidaDe(item);
-    if (situacao !== "ok" && exigida > 1) {
-      const anterior = atual && atual.situacao !== "ok" ? atual.quantidade : 1;
+    if ((situacao === "nao_ok" || situacao === "faltante") && exigida > 1) {
+      const anterior = atual?.situacao === "nao_ok" || atual?.situacao === "faltante" ? atual.quantidade : 1;
       caixaQuantidade = { item, situacao, quantidade: Math.min(Math.max(anterior, 1), exigida) };
       return;
     }
@@ -361,12 +368,12 @@
 
   // Contagem das situações escolhidas, para a mensagem de sucesso: "12 OK, 2 Troca, 1 Faltante".
   function resumoDasEscolhas(): string {
-    const contagem = { ok: 0, nao_ok: 0, faltante: 0 };
+    const contagem = { ok: 0, nao_ok: 0, faltante: 0, na: 0 };
     for (const item of itensDoModo) {
       const escolha = escolhas[item.id];
       if (escolha) contagem[escolha.situacao]++;
     }
-    return `${contagem.ok} OK, ${contagem.nao_ok} Troca, ${contagem.faltante} Faltante`;
+    return `${contagem.ok} OK, ${contagem.nao_ok} Troca, ${contagem.faltante} Faltante${contagem.na > 0 ? `, ${contagem.na} N/A` : ""}`;
   }
 
   // Marca como OK só os itens ainda sem resposta, depois de confirmar a quantidade.
@@ -633,21 +640,25 @@
       tipoId,
       colaboradores: nomesDaBlitz,
       escopo,
+      naoSeAplica: itensDoModo.filter((item) => escolhas[item.id]?.situacao === "na").map((item) => item.id),
       itens: incluiEpc
         ? itensEpc.map((item) => paraEnvio(item)).filter((item): item is NovoItemBlitz => item !== null)
         : [],
       // EPI individual: as respostas do colaborador. A quantidade vai sempre nas situações Troca e Faltante.
       pessoas: incluiEpi
-        ? itensEpi.map((item) => {
+        ? itensEpi.flatMap((item) => {
             const escolha = escolhas[item.id];
+            if (escolha?.situacao === "na") return [];
             const situacao = situacaoEpi(escolha?.situacao ?? "faltante");
-            return {
-              colaborador: pessoaNormalizada,
-              itemId: item.id,
-              status: situacao,
-              ...(situacao === "ok" ? {} : { quantidade: escolha?.quantidade ?? 1 }),
-              ...(situacao === "troca" && fotosTroca[item.id] ? { foto: caminhoDaFoto(fotosTroca[item.id].id) } : {}),
-            };
+            return [
+              {
+                colaborador: pessoaNormalizada,
+                itemId: item.id,
+                status: situacao,
+                ...(situacao === "ok" ? {} : { quantidade: escolha?.quantidade ?? 1 }),
+                ...(situacao === "troca" && fotosTroca[item.id] ? { foto: caminhoDaFoto(fotosTroca[item.id].id) } : {}),
+              },
+            ];
           })
         : [],
     };
@@ -773,6 +784,9 @@
       <path d="m5 12.5 4.5 4.5L19 7.5" />
     {:else if valor === "nao_ok"}
       <path d="M7 7h11l-3-3M17 17H6l3 3" />
+    {:else if valor === "na"}
+      <circle cx="12" cy="12" r="8" />
+      <path d="m6.5 17.5 11-11" />
     {:else}
       <circle cx="12" cy="12" r="8" />
       <path d="M8.5 12h7" />
@@ -1086,7 +1100,7 @@
                 </div>
               </div>
 
-              <div class="segmentos" role="group" aria-label={`Situação de ${item.descricao}`}>
+              <div class="segmentos" class:quatro={opcoes.length === 4} role="group" aria-label={`Situação de ${item.descricao}`}>
                 {#each opcoes as opcao (opcao.valor)}
                   <button
                     type="button"
@@ -1097,12 +1111,12 @@
                     onclick={() => escolher(item, opcao.valor)}
                   >
                     {@render iconeSituacao(opcao.valor)}
-                    {opcao.rotulo}
+                    {#if opcao.valor === "na"}<abbr title="Não se aplica">{opcao.rotulo}</abbr>{:else}{opcao.rotulo}{/if}
                   </button>
                 {/each}
               </div>
 
-              {#if escolha && escolha.situacao !== "ok" && exigida > 1}
+              {#if (escolha?.situacao === "nao_ok" || escolha?.situacao === "faltante") && exigida > 1}
                 <p class="quantidade-resumo">
                   {escolha.situacao === "faltante" ? "Faltam" : "Com troca"}:
                   <strong class="codigo">{escolha.quantidade}</strong> de {exigida}
@@ -1139,7 +1153,7 @@
                 </div>
               {/if}
 
-              {#if escolha && escolha.situacao !== "ok" && item.grupo === "EPC"}
+              {#if (escolha?.situacao === "nao_ok" || escolha?.situacao === "faltante") && item.grupo === "EPC"}
                 <input
                   class="observacao"
                   bind:value={escolhas[item.id].observacao}
@@ -1824,7 +1838,7 @@
     line-height: 1.3;
   }
 
-  /* Três situações num controle só: o ativo ganha a cor do estado (verde, âmbar, vermelho) */
+  /* As situações num controle só: a ativa ganha a cor do estado (verde, âmbar, vermelho; N/A é neutro) */
   .segmentos {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1832,6 +1846,21 @@
     background: var(--superficie);
     border: 1px solid var(--borda-forte);
     border-radius: var(--raio);
+  }
+
+  /* Com N/A são quatro: cada um na medida do próprio nome, para caber no celular pequeno */
+  .segmentos.quatro {
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 0.9fr);
+  }
+
+  .segmentos.quatro .segmento {
+    gap: 4px;
+    padding: 0 3px;
+    letter-spacing: 0.02em;
+  }
+
+  .segmento abbr {
+    text-decoration: none;
   }
 
   .segmento {
@@ -1887,6 +1916,18 @@
   .segmento[data-situacao="faltante"].ativo {
     background: var(--falta);
     color: var(--falta-tinta);
+  }
+
+  .segmento[data-situacao="na"].ativo {
+    background: var(--tinta-suave);
+    color: var(--superficie-elevada);
+  }
+
+  /* Tela muito estreita: sem os ícones, os quatro nomes cabem inteiros */
+  @media (max-width: 350px) {
+    .segmentos.quatro .segmento svg {
+      display: none;
+    }
   }
 
   .item-topo {

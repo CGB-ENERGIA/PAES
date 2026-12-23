@@ -44,6 +44,8 @@ export interface MateriaisCampo {
   tipos: TipoEquipe[];
   itens: ItemCampo[];
   versao: string | null;
+  // O servidor já aceita N/A. Sem isso o app não mostra a opção, para ninguém montar uma blitz que seria recusada.
+  naoSeAplica?: boolean;
 }
 
 // Campos editáveis de um item. As quantidades trazem um número por tipo de equipe.
@@ -147,6 +149,8 @@ export interface PessoaItem {
 }
 
 export interface NovaBlitz {
+  // Itens marcados como N/A, pelo código. Não vão em `itens` nem em `pessoas`: não são verificados nem viram pendência.
+  naoSeAplica?: number[];
   // Gerado no celular: impede que a mesma blitz seja gravada duas vezes após uma reconexão.
   idCliente?: string;
   data: string;
@@ -205,7 +209,9 @@ export interface BlitzResumo {
   // Nulo nas blitz de antes da exigência do inspetor e das fotos.
   inspetor: string | null;
   fotos: FotoBlitz[];
+  // Itens verificados, sem contar os N/A.
   totalItens: number;
+  naoSeAplica: { itemId: number; descricao: string; grupo: Grupo }[];
   naoConformes: number;
   conforme: boolean;
   itensNaoConformes: (ItemBlitz &

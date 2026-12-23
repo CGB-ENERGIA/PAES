@@ -668,7 +668,7 @@
                 <dd>
                   {plural(b.totalItens, "item", "itens")} de {b.escopo === "todos" ? "EPI e EPC" : b.escopo.toUpperCase()}{b.naoConformes === 0
                     ? ""
-                    : `, ${inteiro(b.naoConformes)} com problema`}
+                    : `, ${inteiro(b.naoConformes)} com problema`}{b.naoSeAplica.length > 0 ? `, ${inteiro(b.naoSeAplica.length)} N/A` : ""}
                 </dd>
               </div>
               <div>
@@ -716,6 +716,20 @@
                   </ul>
                 </section>
               {/each}
+            {/if}
+
+            {#if b.naoSeAplica.length > 0}
+              <section class="bloco" aria-label="Não se aplica">
+                <div class="bloco-topo">
+                  <h4>Não se aplica (N/A)</h4>
+                  <span class="suave">{plural(b.naoSeAplica.length, "item", "itens")}</span>
+                </div>
+                <ul class="na">
+                  {#each b.naoSeAplica as item (item.itemId)}
+                    <li>{item.descricao} <span class="suave">{item.grupo}</span></li>
+                  {/each}
+                </ul>
+              </section>
             {/if}
 
             {#if podeEditar()}
@@ -1232,6 +1246,20 @@
   .achado-estado > span {
     color: var(--tinta-suave);
     font-size: 0.85rem;
+  }
+
+  .blitzes .na {
+    padding: 10px 20px;
+  }
+
+  .na li {
+    padding: 6px 0;
+    line-height: 1.4;
+  }
+
+  .na .suave {
+    margin-left: 6px;
+    font-size: 0.88rem;
   }
 
   .detalhe-pe {
