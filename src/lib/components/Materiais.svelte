@@ -8,6 +8,7 @@
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
   import FichaMaterial from "./FichaMaterial.svelte";
+  import SinalPrioridade from "./SinalPrioridade.svelte";
 
   interface Props {
     ativo: boolean;
@@ -23,7 +24,7 @@
   const arquivo = materiaisJson as Materiais;
   let catalogo = $state.raw<MateriaisCatalogo>({
     tipos: arquivo.tipos,
-    itens: arquivo.itens.map((item) => ({ ...item, ativo: true })),
+    itens: arquivo.itens.map((item) => ({ ...item, ativo: true, prioridade: false })),
     versao: "",
     noBanco: true,
   });
@@ -31,6 +32,7 @@
 
   // Além dos tipos de equipe: o catálogo inteiro e os itens desativados (só para quem administra).
   const TODOS = "todos";
+  const PRIORIDADE = "prioridade";
   const DESATIVADOS = "desativados";
 
   type FiltroGrupo = "" | Grupo;
@@ -89,13 +91,14 @@
 
   // Uma vista guardada que não existe mais (tipo removido, ou desativados para quem só consulta) é descartada.
   const vistaValida = $derived(
-    escolhida === TODOS || (escolhida === DESATIVADOS && podeEditar()) || catalogo.tipos.some((tipo) => tipo.id === escolhida),
+    escolhida === TODOS || escolhida === PRIORIDADE || (escolhida === DESATIVADOS && podeEditar()) || catalogo.tipos.some((tipo) => tipo.id === escolhida),
   );
   const vista = $derived(vistaValida ? escolhida : ladoALado ? TODOS : "");
   const tipo = $derived(catalogo.tipos.find((t) => t.id === vista) ?? null);
   const mostrarTipos = $derived(ladoALado || vista === "");
 
   const ativos = $derived(catalogo.itens.filter((item) => item.ativo));
+  const prioritarios = $derived(ativos.filter((item) => item.prioridade));
   const desativados = $derived(catalogo.itens.filter((item) => !item.ativo));
 
   const contas = $derived(
@@ -139,6 +142,7 @@
   // Tudo o que a vista aberta tem, antes da busca e do filtro de grupo.
   const daVista = $derived.by(() => {
     if (vista === DESATIVADOS) return desativados;
+    if (vista === PRIORIDADE) return prioritarios;
     if (!tipo) return ativos;
     const id = tipo.id;
     return ativos.filter((item) => quantidadeEm(item, id) > 0 !== adicionando);
@@ -176,7 +180,7 @@
   // A busca não achou neste tipo, mas o material existe no catálogo.
   const emOutros = $derived(tipo && total === 0 && palavras.length > 0 ? ativos.filter(combina).length : 0);
 
-  const titulo = $derived(tipo ? tipo.nome : vista === DESATIVADOS ? "Desativados" : "Todos os materiais");
+  const titulo = $derived(tipo ? tipo.nome : vista === DESATIVADOS ? "Desativados" : vista === PRIORIDADE ? "Prioridade" : "Todos os materiais");
 
   // ---- Ficha e edição ----
 
@@ -207,6 +211,7 @@
     descricao: item.descricao,
     tempoUtil: item.tempoUtil,
     preco: item.preco,
+    prioridade: item.prioridade,
     quantidades: Object.fromEntries(catalogo.tipos.map((t) => [t.id, quantidades[t.id] ?? quantidadeEm(item, t.id)])),
   });
 
@@ -322,6 +327,7 @@
       <nav class="tipos cartao" aria-label="Tipos de equipe">
         <ul>
           {@render opcaoDeVista(TODOS, "Todos os materiais", inteiro(ativos.length))}
+          {@render opcaoDeVista(PRIORIDADE, "Prioridade", inteiro(prioritarios.length))}
         </ul>
         <h3>Por tipo de equipe</h3>
         <ul>
@@ -365,6 +371,8 @@
               <p>
                 {vista === DESATIVADOS
                   ? "Fora das listas e do app de campo. Abra um para reativar."
+                  : vista === PRIORIDADE
+                    ? `De altíssima importância: se faltar ou precisar de troca, a pendência fica em alerta, no topo.${edicaoDisponivel ? " Para incluir outro, abra a ficha dele." : ""}`
                   : "O catálogo inteiro. Abra um material para ver que tipos de equipe usam."}
               </p>
             {/if}
@@ -436,7 +444,7 @@
                 {@const usos = tiposDe(item).length}
                 <li class="item">
                   <button type="button" class="linha-grade" class:com-botao={adicionando} onclick={() => (ficha = { item })}>
-                    <span class="nome">{item.descricao}</span>
+                    <span class="nome">{#if item.prioridade}<SinalPrioridade parado />{/if}{item.descricao}</span>
                     <span class="col-tempo">{plural(item.tempoUtil, "mês", "meses")}</span>
                     <span class="col-preco">{moeda.format(item.preco)}</span>
                     {#if tipo && !adicionando}
@@ -776,6 +784,13 @@
     font-weight: 500;
     line-height: 1.35;
     overflow-wrap: anywhere;
+  }
+
+  .nome :global(svg) {
+    width: 18px;
+    height: 18px;
+    margin-right: 8px;
+    vertical-align: -3px;
   }
 
   .item strong.col-quanto {

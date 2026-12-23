@@ -138,6 +138,16 @@ A página responde a quatro perguntas, nesta ordem, e cada bloco diz se fala **d
 
 No computador as duas listas ficam lado a lado com a mesma altura e rolam por dentro. Em telas estreitas elas se empilham, e um botão mostra o resto de cada uma.
 
+## Materiais de prioridade
+
+Materiais de altíssima importância para a segurança (luva classe 0, bota dielétrica e outros) podem ser marcados como **Prioridade de segurança** na ficha deles, na aba Materiais. Enquanto houver Troca ou Faltante em aberto de um deles, a pendência fica em alerta: um "!" e o fundo vermelho claro piscando.
+
+- **Menu**: o "!" pisca na aba Controle, à vista de qualquer página.
+- **Dashboard e Controle**: uma faixa no topo diz quantas são, em quantas equipes e de quais materiais. Equipes e materiais com prioridade em aberto vêm antes dos outros, em qualquer ordem escolhida.
+- **Na equipe** (Controle e Blitzes): elas ficam num bloco próprio, antes de todos. O Controle também tem o filtro **Prioridade**, e a planilha exportada, a coluna Prioridade.
+- Quem pede "menos movimento" no sistema vê o alerta parado, com a mesma cor.
+- Precisa da migração `supabase/migrations/20261223100000_material_prioridade.sql`. Ela já marca a Bota Dielétrica e a Luva De Borracha Classe 0. Enquanto não roda, essas duas já aparecem em alerta, mas não dá para marcar outras.
+
 ## Controle de pendências
 
 A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até alguém marcar como resolvido (item trocado ou entregue).

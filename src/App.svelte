@@ -13,6 +13,7 @@
   import IconeAba from "./lib/components/IconeAba.svelte";
   import IconeTema from "./lib/components/IconeTema.svelte";
   import MenuConta from "./lib/components/MenuConta.svelte";
+  import SinalPrioridade from "./lib/components/SinalPrioridade.svelte";
   import { api, ErroSemConexao } from "./lib/api";
   import { instalacao, instalarApp, limparDadosGuardados } from "./lib/pwa.svelte";
   import { deslizarPainel, reduzirMovimento } from "./lib/actions/animar";
@@ -21,6 +22,7 @@
   import { guardarEstado, lerEstado } from "./lib/estado";
   import type { AlvoControle } from "./lib/tipos";
   import { carregarGrupos } from "./lib/grupos.svelte";
+  import { carregarPrioridade, prioridade } from "./lib/prioridade.svelte";
 
   type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios";
 
@@ -165,6 +167,8 @@
       restaurarRolagem(rolagens[aba]);
       // Grupos das equipes (SPOT) para os selos das telas.
       void carregarGrupos();
+      // O Dashboard e o Controle já trazem o alerta de prioridade junto com os dados deles.
+      if (aba !== "dashboard" && aba !== "controle") void carregarPrioridade();
     }
   });
 
@@ -266,6 +270,9 @@
             onkeydown={navegarAbas}
           >
             <IconeAba nome={item.id} />
+            {#if item.id === "controle" && (prioridade.alerta?.itens ?? 0) > 0}
+              <span class="sinal" title={`${prioridade.alerta?.itens} de prioridade em aberto`}><SinalPrioridade /></span>
+            {/if}
             <span class="rotulo-longo">{item.rotulo}</span>
             <span class="rotulo-curto">{item.curto}</span>
           </button>
@@ -406,6 +413,18 @@
 
   .aba.ativa :global(svg) {
     color: var(--topo-destaque);
+  }
+
+  /* Pendência de prioridade em aberto, à vista de qualquer aba */
+  .sinal {
+    order: 1;
+    display: grid;
+  }
+
+  .aba .sinal :global(svg) {
+    display: block;
+    width: 18px;
+    height: 18px;
   }
 
   .topo :global(button:focus-visible) {
@@ -566,6 +585,12 @@
 
     .rotulo-curto {
       display: inline;
+    }
+
+    .aba .sinal {
+      position: absolute;
+      top: 5px;
+      left: calc(50% + 7px);
     }
 
     /* Só atrás do ícone */

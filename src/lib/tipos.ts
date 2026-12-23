@@ -24,6 +24,8 @@ export interface Materiais {
 // Item do catálogo no banco. Removido (ativo falso) sai das listas e das próximas blitz, mas fica no histórico.
 export interface ItemCatalogo extends Item {
   ativo: boolean;
+  // Altíssima importância para a segurança: uma pendência deste item aparece em alerta, no topo.
+  prioridade: boolean;
 }
 
 export interface MateriaisCatalogo {
@@ -53,6 +55,8 @@ export interface DadosItem {
   quantidades: Record<string, number>;
   // Só na atualização: true reativa o item e false o desativa, junto com os demais campos. Omitido, não muda.
   ativo?: boolean;
+  // Omitido, não muda.
+  prioridade?: boolean;
 }
 
 export type StatusEquipe = "ativo" | "inativo";
@@ -203,7 +207,7 @@ export interface BlitzResumo {
   naoConformes: number;
   conforme: boolean;
   itensNaoConformes: (ItemBlitz &
-    SituacaoAtual & { descricao: string; grupo: Grupo; pessoas?: PessoaPendente[]; foto?: FotoBlitz })[];
+    SituacaoAtual & { descricao: string; grupo: Grupo; prioridade: boolean; pessoas?: PessoaPendente[]; foto?: FotoBlitz })[];
   // Situação de agora, por pessoa e item. Só na aba Blitzes, e ausente se o controle não está ativo no banco.
   pendencias?: { abertas: number; resolvidas: number; repetidas: number };
 }
@@ -217,6 +221,8 @@ export interface Pendencia {
   itemId: number;
   descricao: string;
   grupo: Grupo;
+  // O material é de prioridade: em aberto, fica em alerta no topo.
+  prioridade: boolean;
   status: "troca" | "faltante";
   quantidade: number;
   // Preço unitário do item no catálogo (R$). O valor da pendência é preco × quantidade; 0 se o item não tem preço.
@@ -308,6 +314,8 @@ export interface RankingEquipe {
   // Pendências da equipe no Controle (de qualquer blitz): em aberto e resolvidas. Nulos se o controle não está ativo.
   pendenciasAbertas: number | null;
   pendenciasResolvidas: number | null;
+  // Das que estão em aberto, quantas são de material de prioridade.
+  prioritarias: number;
   // Dia (AAAA-MM-DD) da última resolução, quando a equipe não tem mais nada em aberto.
   regularizadaEm: string | null;
 }
@@ -317,6 +325,7 @@ export interface MaterialEmFalta {
   itemId: number;
   descricao: string;
   grupo: Grupo;
+  prioridade: boolean;
   // Pendências, unidades que faltam entregar ou trocar e equipes que esperam o material.
   itens: number;
   unidades: number;
@@ -330,6 +339,16 @@ export interface AlvoControle {
   chave?: string;
   // Só o que está em aberto há mais de DIAS_PENDENCIA_ANTIGA dias.
   antigas?: boolean;
+  // Só os materiais de prioridade.
+  prioridade?: boolean;
+}
+
+// Pendências de prioridade em aberto agora, para o alerta.
+export interface AlertaPrioridade {
+  itens: number;
+  equipes: number;
+  // Descrições, da que tem mais pendências para a que tem menos.
+  materiais: string[];
 }
 
 export interface Dashboard {
@@ -351,6 +370,7 @@ export interface Dashboard {
     // Encontradas nas blitz do período e quantas delas já foram resolvidas.
     encontradas: number;
     resolvidas: number;
+    prioridade: AlertaPrioridade;
   } | null;
   participantes: RankingEquipe[];
   naoParticipantes: RankingEquipe[];

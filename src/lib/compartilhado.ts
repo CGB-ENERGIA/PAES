@@ -1,4 +1,4 @@
-import type { StatusItem } from "./tipos";
+import type { AlertaPrioridade, Pendencia, StatusItem } from "./tipos";
 
 // Processos que aparecem no formulário da blitz. Completar com a lista oficial.
 export const PROCESSOS = ["GSTC", "GOMAN", "GERE"] as const;
@@ -40,3 +40,15 @@ export const STATUS_LABEL: Record<StatusItem, string> = {
   nao_ok: "Troca",
   faltante: "Faltante",
 };
+
+// O que está em aberto agora de material de prioridade.
+export function alertaDePrioridade(pendencias: Pendencia[]): AlertaPrioridade {
+  const criticas = pendencias.filter((p) => p.prioridade && p.resolvidaEm === null);
+  const porMaterial = new Map<string, number>();
+  for (const p of criticas) porMaterial.set(p.descricao, (porMaterial.get(p.descricao) ?? 0) + 1);
+  return {
+    itens: criticas.length,
+    equipes: new Set(criticas.map((p) => p.prefixo)).size,
+    materiais: [...porMaterial].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([descricao]) => descricao),
+  };
+}

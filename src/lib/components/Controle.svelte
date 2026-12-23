@@ -1,16 +1,19 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { api } from "../api";
-  import { DIAS_PENDENCIA_ANTIGA, PROCESSOS } from "../compartilhado";
+  import { DIAS_PENDENCIA_ANTIGA, PROCESSOS, alertaDePrioridade } from "../compartilhado";
   import type { AlvoControle, FiltroPendencias, FotoBlitz, Grupo, Pendencia } from "../tipos";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { dataHoje, formatarData, moeda, normalizarTexto, numero } from "../format";
   import { guardarEstado, lerEstado } from "../estado";
+  import { definirPrioridade } from "../prioridade.svelte";
   import Carregando from "./Carregando.svelte";
+  import FaixaPrioridade from "./FaixaPrioridade.svelte";
   import ImportarBaixas from "./ImportarBaixas.svelte";
   import MultaControle from "./MultaControle.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
+  import SinalPrioridade from "./SinalPrioridade.svelte";
 
   interface Props {
     ativo: boolean;
@@ -38,6 +41,7 @@
     filtroStatus: "" as "" | Pendencia["status"],
     filtroGrupo: "" as "" | Grupo,
     soAntigas: false,
+    soPrioridade: false,
   });
 
   let vista = $state<Vista>(salvo.vista);
@@ -50,6 +54,7 @@
   let filtroStatus = $state<"" | Pendencia["status"]>(salvo.filtroStatus);
   let filtroGrupo = $state<"" | Grupo>(salvo.filtroGrupo);
   let soAntigas = $state(salvo.soAntigas);
+  let soPrioridade = $state(salvo.soPrioridade);
 
   $effect(() => {
     guardarEstado("controle", {
@@ -62,6 +67,7 @@
       filtroStatus,
       filtroGrupo,
       soAntigas,
+      soPrioridade,
     });
   });
 
@@ -96,6 +102,15 @@
   });
 
   const aberta = (p: Pendencia) => p.resolvidaEm === null;
+  // Material de altíssima importância ainda em aberto: fica no topo de tudo, em alerta.
+  const urgente = (p: Pendencia) => p.prioridade && aberta(p);
+  const alerta = $derived(alertaDePrioridade(pendencias));
+
+  // O menu mostra o mesmo alerta, e some assim que a última é resolvida aqui.
+  $effect(() => {
+    if (carregou) definirPrioridade(alerta);
+  });
+
   const valorDe = (p: Pendencia) => p.preco * p.quantidade;
   const inteiro = (valor: number) => numero.format(valor);
   const plural = (n: number, um: string, varios: string) => `${inteiro(n)} ${n === 1 ? um : varios}`;
@@ -122,6 +137,7 @@
     status: "" | Pendencia["status"];
     grupo: "" | Grupo;
     antigas: boolean;
+    prioridade: boolean;
   }
 
   const filtros = $derived<Filtros>({
@@ -130,6 +146,7 @@
     status: filtroStatus,
     grupo: filtroGrupo,
     antigas: soAntigas,
+    prioridade: soPrioridade,
   });
 
   // A busca vale para equipe, colaborador e material. Cada palavra precisa aparecer, em qualquer ordem:
@@ -150,6 +167,7 @@
     if (f.processo && p.processo !== f.processo) return false;
     if (f.status && p.status !== f.status) return false;
     if (f.grupo && p.grupo !== f.grupo) return false;
+    if (f.prioridade && !p.prioridade) return false;
     // "Há mais de 15 dias" só faz sentido para o que ainda está em aberto.
     if (f.antigas && f.mostrar !== "resolvidas" && !(aberta(p) && diasDesde(p.data) > LIMITE_DIAS)) return false;
     return true;
@@ -164,12 +182,12 @@
   };
 
   const temFiltro = $derived(
-    palavras.length > 0 || filtroProcesso !== "" || filtroStatus !== "" || filtroGrupo !== "" || soAntigas,
+    palavras.length > 0 || filtroProcesso !== "" || filtroStatus !== "" || filtroGrupo !== "" || soAntigas || soPrioridade,
   );
 
   // No celular os filtros rápidos ficam recolhidos atrás de um botão, que diz quantos estão ligados.
   let filtrosAbertos = $state(false);
-  const filtrosLigados = $derived([filtroProcesso, filtroStatus, filtroGrupo, soAntigas].filter(Boolean).length);
+  const filtrosLigados = $derived([filtroProcesso, filtroStatus, filtroGrupo, soAntigas, soPrioridade].filter(Boolean).length);
 
   // Lista vazia: talvez o que se procura já tenha sido resolvido (ou ainda não).
   const outraSituacao = $derived<FiltroPendencias>(mostrar === "abertas" ? "resolvidas" : "abertas");
@@ -180,6 +198,14 @@
     filtroStatus = "";
     filtroGrupo = "";
     soAntigas = false;
+    soPrioridade = false;
+  }
+
+  function verPrioridade() {
+    limparFiltros();
+    mostrar = "abertas";
+    soPrioridade = true;
+    selecionada = null;
   }
 
   const resumo = $derived({
@@ -198,6 +224,7 @@
     processo: string | null;
     grupo: Grupo;
     abertas: number;
+    urgentes: number;
     itens: number;
     valor: number;
     // Data da blitz mais antiga entre os itens mostrados.
@@ -219,6 +246,7 @@
           processo: p.processo,
           grupo: p.grupo,
           abertas: 0,
+          urgentes: 0,
           itens: 0,
           valor: 0,
           desde: p.data,
@@ -229,6 +257,7 @@
       }
       linha.itens += 1;
       if (aberta(p)) linha.abertas += 1;
+      if (urgente(p)) linha.urgentes += 1;
       linha.valor += valorDe(p);
       linha.equipes.add(p.prefixo);
       if (p.data < linha.desde) linha.desde = p.data;
@@ -244,7 +273,8 @@
       valor: (a, b) => b.valor - a.valor || porNome(a, b),
       nome: porNome,
     };
-    return [...mapa.values()].sort(comparar[ordem]);
+    // Quem tem prioridade em aberto vem antes, em qualquer ordem escolhida.
+    return [...mapa.values()].sort((a, b) => Number(b.urgentes > 0) - Number(a.urgentes > 0) || comparar[ordem](a, b));
   });
 
   // Largura para a lista e os itens lado a lado. Abaixo dela, um de cada vez.
@@ -324,6 +354,7 @@
       limparFiltros();
       mostrar = "abertas";
       soAntigas = pedido.antigas ?? false;
+      soPrioridade = pedido.prioridade ?? false;
       vista = pedido.vista;
       selecionada = pedido.chave ?? null;
       marcadas = [];
@@ -371,9 +402,11 @@
     chave: string;
     titulo: string;
     itens: Pendencia[];
+    prioridade?: boolean;
   }
 
-  // Na equipe, um bloco para os itens da equipe e um por pessoa, em ordem fixa (não muda enquanto se resolve).
+  // Na equipe, primeiro o que é prioridade e está em aberto; depois, um bloco para os itens da equipe e um por pessoa,
+  // em ordem fixa (não muda enquanto se resolve). Resolvida, a prioridade volta para o bloco de quem ela é.
   // No material, um bloco só: cada linha já diz a equipe e a pessoa.
   const blocos = $derived.by((): Bloco[] => {
     const ordenar = (lista: Pendencia[]) =>
@@ -387,10 +420,14 @@
     if (itens.length === 0) return [];
     if (vista === "material") return [{ chave: "", titulo: "Quem precisa", itens: ordenar([...itens]) }];
     const mapa = new Map<string, Pendencia[]>();
-    for (const p of itens) mapa.set(p.colaborador ?? "", [...(mapa.get(p.colaborador ?? "") ?? []), p]);
-    return [...mapa]
-      .sort(([a], [b]) => Number(a !== "") - Number(b !== "") || a.localeCompare(b))
-      .map(([chave, lista]) => ({ chave, titulo: chave || "Itens da equipe", itens: ordenar(lista) }));
+    const urgentes = itens.filter(urgente);
+    for (const p of itens) if (!urgente(p)) mapa.set(p.colaborador ?? "", [...(mapa.get(p.colaborador ?? "") ?? []), p]);
+    return [
+      ...(urgentes.length > 0 ? [{ chave: "*prioridade", titulo: "Prioridade: resolva primeiro", itens: ordenar(urgentes), prioridade: true }] : []),
+      ...[...mapa]
+        .sort(([a], [b]) => Number(a !== "") - Number(b !== "") || a.localeCompare(b))
+        .map(([chave, lista]) => ({ chave, titulo: chave || "Itens da equipe", itens: ordenar(lista) })),
+    ];
   });
 
   const fotosDaEquipe = $derived.by(() => {
@@ -522,7 +559,7 @@
 {#snippet linhaItem(p: Pendencia)}
   {@const nome = vista === "equipe" ? p.descricao : `${p.prefixo}, ${p.colaborador ?? "item da equipe"}`}
   {@const ocupada = ocupadas.includes(p.chave)}
-  <li class="item" class:marcado={marcadas.includes(p.chave)} class:sem-caixa={!podeEditar()}>
+  <li class="item" class:alerta-prioridade={urgente(p)} class:marcado={marcadas.includes(p.chave)} class:sem-caixa={!podeEditar()}>
     {#if podeEditar()}
       {#if aberta(p)}
         <label class="caixa">
@@ -541,9 +578,13 @@
 
     <div class="item-corpo">
       {#if vista === "equipe"}
-        <p class="item-nome">{p.descricao}</p>
+        <p class="item-nome">
+          {#if urgente(p)}<SinalPrioridade />{/if}
+          {p.descricao}
+        </p>
       {:else}
         <p class="item-nome">
+          {#if urgente(p)}<SinalPrioridade />{/if}
           <strong class="prefixo">{p.prefixo}</strong>
           <span>{p.colaborador ?? "Item da equipe"}</span>
         </p>
@@ -552,7 +593,7 @@
         <span class="chip" class:chip-falta={p.status === "faltante"} class:chip-atencao={p.status === "troca"}>
           {p.status === "faltante" ? "Faltante" : "Troca"}
         </span>
-        {#if vista === "equipe"}<span>{p.grupo}</span>{/if}
+        {#if vista === "equipe"}<span>{p.grupo}{urgente(p) ? `, ${p.colaborador ? `de ${p.colaborador}` : "da equipe"}` : ""}</span>{/if}
         <span>Blitz de {formatarData(p.data)}{p.inspetor ? `, por ${p.inspetor}` : ""}</span>
       </p>
       {#if p.observacao}
@@ -642,6 +683,10 @@
     <p class="vazio">Nenhuma Troca ou Faltante registrada ainda. Elas aparecem aqui assim que uma blitz é enviada.</p>
   {:else if carregou}
     {#if mostrarLista}
+      {#if alerta.itens > 0 && !soPrioridade}
+        <FaixaPrioridade {alerta} botao="Ver só a prioridade" acao={verPrioridade} />
+      {/if}
+
       <div class="filtros" role="search" aria-label="Filtros das pendências">
         <div class="filtros-linha">
           <div class="alternador" role="group" aria-label="Situação">
@@ -670,6 +715,9 @@
         </div>
         <div class="filtros-linha" class:recolhida={!filtrosAbertos} id="filtros-rapidos">
           <div class="fichas" role="group" aria-label="Filtros rápidos">
+            <button type="button" class="ficha" aria-pressed={soPrioridade} onclick={() => (soPrioridade = !soPrioridade)}>
+              Prioridade <span class="conta">{inteiro(contarCom({ prioridade: true }))}</span>
+            </button>
             <button type="button" class="ficha" aria-pressed={filtroStatus === "faltante"} onclick={() => (filtroStatus = filtroStatus === "faltante" ? "" : "faltante")}>
               Faltante <span class="conta">{inteiro(contarCom({ status: "faltante" }))}</span>
             </button>
@@ -738,10 +786,12 @@
                   <button
                     type="button"
                     class="linha"
+                    class:alerta-prioridade={linha.urgentes > 0}
                     aria-current={ladoALado && linha.chave === atual ? "true" : undefined}
                     onclick={() => escolher(linha.chave)}
                   >
                     <span class="linha-titulo">
+                      {#if linha.urgentes > 0}<SinalPrioridade />{/if}
                       {#if vista === "equipe"}
                         <strong class="prefixo">{linha.titulo}</strong>
                         <SeloGrupo prefixo={linha.titulo} />
@@ -862,7 +912,7 @@
             {@const chaves = abertasDo(bloco.itens)}
             {@const nMarcadas = chaves.filter((chave) => marcadas.includes(chave)).length}
             <section class="bloco" aria-label={bloco.titulo}>
-              <div class="bloco-topo">
+              <div class="bloco-topo" class:critico={bloco.prioridade}>
                 {#if podeEditar() && chaves.length > 0}
                   <label class="caixa">
                     <input
@@ -1134,6 +1184,21 @@
 
   .linha[aria-current="true"] {
     background: var(--primaria-suave);
+  }
+
+  /* O fundo pisca, então quem está escolhida (ou marcada) se reconhece pelo contorno */
+  .linha.alerta-prioridade[aria-current="true"],
+  .item.alerta-prioridade.marcado {
+    box-shadow: inset 0 0 0 2px var(--primaria-texto);
+  }
+
+  .bloco-topo.critico h4 {
+    color: var(--falta-texto);
+  }
+
+  .item-nome :global(svg) {
+    margin-right: 6px;
+    vertical-align: -5px;
   }
 
   .linha-titulo {

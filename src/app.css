@@ -40,6 +40,7 @@
   --falta-tinta: #ffffff;
   --falta-texto: #a3260f;
   --falta-suave: #f9dfd9;
+  --alerta-fundo: #fbcdc5;
 
   --topo-fundo: #141a21;
   --topo-texto: #f8fafc;
@@ -85,6 +86,7 @@
     --falta-tinta: #ffffff;
     --falta-texto: #ff9a8a;
     --falta-suave: #341b17;
+    --alerta-fundo: #5a2019;
 
     --topo-fundo: #080b0f;
     --topo-texto: #e8edf3;
@@ -130,6 +132,7 @@
   --falta-tinta: #ffffff;
   --falta-texto: #ff9a8a;
   --falta-suave: #341b17;
+  --alerta-fundo: #5a2019;
 
   --topo-fundo: #080b0f;
   --topo-texto: #e8edf3;
@@ -469,6 +472,22 @@ input::placeholder {
 
 .botao-texto:hover:not(:disabled) {
   background: var(--primaria-suave);
+}
+
+/* Pendência de material de prioridade: o fundo pisca em vermelho claro, com menos de uma piscada por segundo.
+   Termina aceso: com "menos movimento" ligado no sistema, o fundo fica parado e visível. */
+.alerta-prioridade {
+  animation: piscar-fundo 700ms ease-in-out infinite alternate both;
+}
+
+@keyframes piscar-fundo {
+  from {
+    background-color: color-mix(in srgb, var(--alerta-fundo) 18%, var(--superficie-elevada));
+  }
+
+  to {
+    background-color: var(--alerta-fundo);
+  }
 }
 
 /* Opções que se excluem, num controle só */

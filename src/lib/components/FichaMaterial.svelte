@@ -3,6 +3,7 @@
   import type { DadosItem, Grupo, ItemCatalogo, TipoEquipe } from "../tipos";
   import { moeda, numero } from "../format";
   import Gaveta from "./Gaveta.svelte";
+  import SinalPrioridade from "./SinalPrioridade.svelte";
 
   interface Props {
     // Nulo = material novo.
@@ -27,6 +28,7 @@
     descricao: item?.descricao ?? "",
     tempoUtil: (item?.tempoUtil ?? 12) as number | null,
     preco: (item?.preco ?? null) as number | null,
+    prioridade: item?.prioridade ?? false,
     quantidades: Object.fromEntries(
       tipos.map((tipo) => [tipo.id, item ? (item.quantidades[tipo.id] ?? 0) : tipo.id === tipoAberto?.id ? 1 : 0]),
     ) as Record<string, number | null>,
@@ -36,9 +38,10 @@
   let descricao = $state(inicial.descricao);
   let tempoUtil = $state<number | null>(inicial.tempoUtil);
   let preco = $state<number | null>(inicial.preco);
+  let prioridade = $state(inicial.prioridade);
   let quantidades = $state<Record<string, number | null>>({ ...inicial.quantidades });
 
-  const mudou = $derived(JSON.stringify({ grupo, descricao, tempoUtil, preco, quantidades }) !== JSON.stringify(inicial));
+  const mudou = $derived(JSON.stringify({ grupo, descricao, tempoUtil, preco, prioridade, quantidades }) !== JSON.stringify(inicial));
   const inativo = $derived(item !== null && !item.ativo);
   const usados = $derived(tipos.filter((tipo) => (quantidades[tipo.id] ?? 0) > 0));
   // Só dá para retirar de um tipo se o material continuar em outro; senão o caminho é desativar.
@@ -79,6 +82,7 @@
         descricao: descricao.trim(),
         tempoUtil: tempoUtil ?? 0,
         preco: preco ?? 0,
+        prioridade,
         quantidades: Object.fromEntries(tipos.map((tipo) => [tipo.id, quantidades[tipo.id] ?? 0])),
         ...(inativo ? { ativo: true } : {}),
       }),
@@ -92,6 +96,7 @@
 {#snippet selos()}
   {#if item}
     <span class="chip" class:chip-epi={item.grupo === "EPI"} class:chip-epc={item.grupo === "EPC"}>{item.grupo}</span>
+    {#if item.prioridade}<span class="selo"><SinalPrioridade parado /> Prioridade</span>{/if}
     {#if inativo}<span class="chip">Desativado</span>{/if}
     <span>Código {item.id}</span>
   {/if}
@@ -146,6 +151,13 @@
         <input type="number" inputmode="numeric" min="0" max="600" step="1" bind:value={tempoUtil} />
       </label>
     </div>
+    <label class="prioridade">
+      <input type="checkbox" bind:checked={prioridade} />
+      <span>
+        <strong>Prioridade de segurança</strong>
+        <span class="suave">Altíssima importância: se faltar ou precisar de troca, a pendência fica em alerta, no topo.</span>
+      </span>
+    </label>
   {:else if item}
     <dl>
       <div>
@@ -260,6 +272,46 @@
   textarea {
     resize: vertical;
     line-height: 1.4;
+  }
+
+  .selo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--falta-texto);
+    font-weight: 600;
+  }
+
+  .prioridade {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--borda);
+    border-radius: var(--raio);
+    cursor: pointer;
+  }
+
+  .prioridade:has(input:checked) {
+    background: var(--falta-suave);
+    border-color: var(--falta);
+  }
+
+  .prioridade input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 2px 0 0;
+    accent-color: var(--falta);
+  }
+
+  .prioridade strong,
+  .prioridade span span {
+    display: block;
+  }
+
+  .prioridade strong {
+    font-weight: 600;
   }
 
   .trio {

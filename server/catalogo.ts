@@ -33,6 +33,12 @@ const DATA_DA_CARGA_INICIAL = "2000-01-01T00:00:00.000Z";
 const MENSAGEM_SEM_TABELA =
   "O catálogo de materiais ainda não está no banco. Rode a migração 20261108100000_catalogo_materiais.sql no Supabase.";
 
+const MENSAGEM_SEM_PRIORIDADE =
+  "A prioridade dos materiais ainda não está ativa no banco. Rode a migração 20261223100000_material_prioridade.sql no Supabase.";
+
+// Os mesmos que a migração marca: enquanto ela não rodou, estes já aparecem como prioridade, só que sem edição.
+const PRIORIDADE_INICIAL = new Set([35, 166]);
+
 interface LinhaItem {
   id: number;
   grupo: Grupo;
@@ -41,6 +47,8 @@ interface LinhaItem {
   preco: number | string;
   quantidades: Record<string, number> | null;
   ativo: boolean;
+  // Ausente enquanto a migração da prioridade não rodou.
+  prioridade?: boolean;
   criado_em: string;
   atualizado_em: string;
 }
@@ -51,7 +59,10 @@ export interface Catalogo extends MateriaisCatalogo {
   criadoEmMs: Map<number, number>;
 }
 
-const COLUNAS = "id, grupo, descricao, tempo_util, preco, quantidades, ativo, criado_em, atualizado_em";
+const COLUNAS_BASE = "id, grupo, descricao, tempo_util, preco, quantidades, ativo, criado_em, atualizado_em";
+// A última leitura diz se a coluna já existe; toda gravação lê o catálogo antes.
+let temPrioridade = true;
+const colunas = () => (temPrioridade ? `${COLUNAS_BASE}, prioridade` : COLUNAS_BASE);
 
 // Tabela inexistente: 42P01 no Postgres, PGRST205 quando o PostgREST ainda não a conhece.
 function semTabela(erro: { code?: string } | null): boolean {
@@ -73,6 +84,7 @@ function paraItem(linha: LinhaItem): ItemCatalogo {
     tempoUtil: linha.tempo_util,
     quantidades: completarQuantidades(linha.quantidades),
     ativo: linha.ativo,
+    prioridade: linha.prioridade ?? PRIORIDADE_INICIAL.has(linha.id),
   };
 }
 
@@ -105,15 +117,17 @@ function doArquivo(): Catalogo {
   return montar(linhas, false);
 }
 
-async function lerLinhas(): Promise<LinhaItem[] | null> {
+async function lerLinhas(comPrioridade = true): Promise<LinhaItem[] | null> {
+  temPrioridade = comPrioridade;
   const linhas: LinhaItem[] = [];
   for (let inicio = 0; ; inicio += PAGINA) {
     const { data, error } = await db
       .from("materiais_itens")
-      .select(COLUNAS)
+      .select(colunas())
       .order("id")
       .range(inicio, inicio + PAGINA - 1);
     if (semTabela(error)) return null;
+    if (error?.code === "42703" && comPrioridade) return lerLinhas(false);
     if (error) throw error;
     linhas.push(...(data as unknown as LinhaItem[]));
     if (data.length < PAGINA) break;
@@ -217,13 +231,22 @@ export function validarDadosItem(corpo: Record<string, unknown>): DadosItem {
   }
 
   const ativo = typeof corpo.ativo === "boolean" ? { ativo: corpo.ativo } : {};
+  const prioridade = typeof corpo.prioridade === "boolean" ? { prioridade: corpo.prioridade } : {};
 
-  return { grupo, descricao, tempoUtil, preco: Math.round(preco * 100) / 100, quantidades, ...ativo };
+  return { grupo, descricao, tempoUtil, preco: Math.round(preco * 100) / 100, quantidades, ...ativo, ...prioridade };
 }
 
 async function exigirBanco() {
   const catalogo = await obterCatalogo();
   if (!catalogo.noBanco) throw new ErroValidacao(MENSAGEM_SEM_TABELA, 503);
+}
+
+// Sem a coluna no banco, o resto do item continua editável; só mudar a prioridade é recusado.
+function campoPrioridade(dados: DadosItem, atual: boolean): { prioridade?: boolean } {
+  if (dados.prioridade === undefined) return {};
+  if (temPrioridade) return { prioridade: dados.prioridade };
+  if (dados.prioridade !== atual) throw new ErroValidacao(MENSAGEM_SEM_PRIORIDADE, 503);
+  return {};
 }
 
 function repetida(erro: { code?: string; message?: string } | null): boolean {
@@ -254,10 +277,11 @@ export async function criarItem(dados: DadosItem): Promise<ItemCatalogo> {
         preco: dados.preco,
         quantidades: dados.quantidades,
         ativo: true,
+        ...campoPrioridade(dados, false),
         criado_em: agora,
         atualizado_em: agora,
       })
-      .select(COLUNAS)
+      .select(colunas())
       .single();
     if (repetida(error)) throw new ErroValidacao(MENSAGEM_REPETIDA, 409);
     // Outra pessoa pegou o mesmo número no mesmo instante: tenta de novo com o seguinte.
@@ -275,7 +299,7 @@ async function alterar(id: number, campos: Record<string, unknown>): Promise<Ite
     .from("materiais_itens")
     .update({ ...campos, atualizado_em: new Date().toISOString() })
     .eq("id", id)
-    .select(COLUNAS);
+    .select(colunas());
   if (repetida(error)) throw new ErroValidacao(MENSAGEM_REPETIDA, 409);
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Item não encontrado.", 404);
@@ -283,8 +307,10 @@ async function alterar(id: number, campos: Record<string, unknown>): Promise<Ite
   return paraItem(data[0] as unknown as LinhaItem);
 }
 
-export function atualizarItem(id: number, dados: DadosItem): Promise<ItemCatalogo> {
+export async function atualizarItem(id: number, dados: DadosItem): Promise<ItemCatalogo> {
+  const atual = (await obterCatalogo()).porId.get(id);
   return alterar(id, {
+    ...campoPrioridade(dados, atual?.prioridade ?? false),
     grupo: dados.grupo,
     descricao: dados.descricao,
     tempo_util: dados.tempoUtil,

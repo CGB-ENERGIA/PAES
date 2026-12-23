@@ -6,9 +6,12 @@
   import type { AlvoControle, Dashboard, Materiais, RankingEquipe } from "../tipos";
   import { TODAS_AS_DATAS, dataHoje, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { guardarEstado, lerEstado } from "../estado";
+  import { definirPrioridade } from "../prioridade.svelte";
   import Carregando from "./Carregando.svelte";
+  import FaixaPrioridade from "./FaixaPrioridade.svelte";
   import SeletorPeriodo from "./SeletorPeriodo.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
+  import SinalPrioridade from "./SinalPrioridade.svelte";
 
   interface Props {
     ativo: boolean;
@@ -68,6 +71,7 @@
       if (mesSelecionado === mes) {
         dados = resultado;
         mesCarregado = mesSelecionado;
+        if (resultado.pendencias) definirPrioridade(resultado.pendencias.prioridade);
       }
     } catch (falha) {
       if (mesSelecionado === mes) erro = falha instanceof Error ? falha.message : "Não foi possível carregar o dashboard.";
@@ -137,6 +141,8 @@
         const nome = a.prefixo.localeCompare(b.prefixo);
         if (situacao === "sem-blitz") return (a.ultimaDeTodas ?? "").localeCompare(b.ultimaDeTodas ?? "") || nome;
         if (situacao === "em-dia") return (b.ultimaData ?? "").localeCompare(a.ultimaData ?? "") || nome;
+        // Com prioridade em aberto, a equipe vem antes de todas.
+        if (a.prioritarias > 0 !== b.prioritarias > 0) return a.prioritarias > 0 ? -1 : 1;
         return (b.pendenciasAbertas ?? 0) - (a.pendenciasAbertas ?? 0) || nome;
       }),
   );
@@ -234,6 +240,7 @@
   {@const resolvidas = equipe.pendenciasResolvidas ?? 0}
   <span class="equipe-nome">
     <span class="equipe-prefixo">
+      {#if equipe.prioritarias > 0}<SinalPrioridade />{/if}
       <strong class="prefixo">{equipe.prefixo}</strong>
       <SeloGrupo prefixo={equipe.prefixo} />
     </span>
@@ -287,6 +294,10 @@
   {#if dados}
     {@const d = dados}
     {@const p = d.pendencias}
+    {#if p && p.prioridade.itens > 0}
+      <FaixaPrioridade alerta={p.prioridade} botao="Resolver agora" acao={() => abrirControle({ vista: "equipe", prioridade: true })} />
+    {/if}
+
     <div class="resumo">
       <section class="cartao" aria-labelledby="titulo-inspecoes">
         <h3 id="titulo-inspecoes">{d.mes ? `Inspeções em ${formatarMes(d.mes)}` : "Inspeções em todas as datas"}</h3>
@@ -410,7 +421,7 @@
               {#each visiveis as equipe (equipe.prefixo)}
                 <li>
                   {#if (equipe.pendenciasAbertas ?? 0) > 0}
-                    <button type="button" class="equipe" onclick={() => abrirControle({ vista: "equipe", chave: equipe.prefixo })}>
+                    <button type="button" class="equipe" class:alerta-prioridade={equipe.prioritarias > 0} onclick={() => abrirControle({ vista: "equipe", chave: equipe.prefixo })}>
                       {@render conteudoEquipe(equipe)}
                       {@render seta()}
                     </button>
@@ -432,7 +443,7 @@
       <section class="cartao sem-borda-interna" aria-labelledby="titulo-materiais">
         <div class="cartao-topo">
           <h3 id="titulo-materiais">O que mais falta agora</h3>
-          <p class="suave">Materiais com mais itens em aberto, de todas as datas.</p>
+          <p class="suave">Prioridade primeiro e depois os com mais itens em aberto, de todas as datas.</p>
         </div>
         {#if d.materiais.length === 0}
           <p class="vazio">Nenhum material em falta.</p>
@@ -440,9 +451,9 @@
           <ol class="linhas">
             {#each materiaisVisiveis as material (material.itemId)}
               <li>
-                <button type="button" class="material" onclick={() => abrirControle({ vista: "material", chave: String(material.itemId) })}>
+                <button type="button" class="material" class:alerta-prioridade={material.prioridade} onclick={() => abrirControle({ vista: "material", chave: String(material.itemId) })}>
                   <span class="material-nome">
-                    <span>{material.descricao}</span>
+                    <span class="material-titulo">{#if material.prioridade}<SinalPrioridade />{/if}{material.descricao}</span>
                     <span class="suave">
                       {material.grupo}, {plural(material.unidades, "unidade", "unidades")} para {plural(material.equipes, "equipe", "equipes")}
                     </span>
@@ -528,6 +539,11 @@
     font-size: 0.88em;
     font-variant-numeric: tabular-nums;
     opacity: 0.75;
+  }
+
+  .material-titulo :global(svg) {
+    margin-right: 6px;
+    vertical-align: -5px;
   }
 
   .cartao {

@@ -1,4 +1,5 @@
 import type {
+  AlertaPrioridade,
   BlitzResumo,
   CampoEmLote,
   Dashboard,
@@ -152,6 +153,7 @@ export const api = {
   blitzes: (mes: string) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes}`),
   removerBlitz: (id: number) => requisitar<void>(`/api/blitz/${id}`, { method: "DELETE" }),
 
+  pendenciasDePrioridade: () => requisitar<AlertaPrioridade>("/api/pendencias/prioridade"),
   pendencias: (situacao: FiltroPendencias) => requisitar<ListaPendencias>(`/api/pendencias?situacao=${situacao}`),
   resolverPendencia: (chave: string, resolvida: boolean) =>
     requisitar<{ chave: string; resolvidaEm: string | null; resolvidaPor: string | null }>("/api/pendencias/resolver", {

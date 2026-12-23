@@ -12,6 +12,7 @@
   import FaixaDias from "./FaixaDias.svelte";
   import SeletorPeriodo from "./SeletorPeriodo.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
+  import SinalPrioridade from "./SinalPrioridade.svelte";
   import VisorFotos, { type FotoDoVisor } from "./VisorFotos.svelte";
 
   interface Props {
@@ -308,17 +309,33 @@
     exigida?: number;
     observacao?: string;
     foto?: FotoBlitz;
+    // Material de prioridade que continua em aberto: vem primeiro, em alerta.
+    urgente: boolean;
+    // De quem é, para o bloco da prioridade, que junta todos.
+    dono: string;
   }
+
+  const emAberto = (situacao: SituacaoAtual) => !situacao.resolvidaEm;
+  // Sem a situação de agora (controle fora do banco) não dá para saber se ainda falta: sem alerta.
+  const temUrgente = (blitz: BlitzResumo) =>
+    blitz.pendencias !== undefined &&
+    blitz.itensNaoConformes.some((item) => item.prioridade && (item.pessoas?.length ? item.pessoas.some(emAberto) : emAberto(item)));
+
+  const PRIORIDADE = "*prioridade";
 
   const blocos = $derived.by(() => {
     const mapa = new Map<string, Achado[]>();
-    const incluir = (titulo: string, achado: Achado) => mapa.set(titulo, [...(mapa.get(titulo) ?? []), achado]);
+    const incluir = (dono: string, dados: Omit<Achado, "urgente" | "dono">, prioridade: boolean) => {
+      const urgente = prioridade && aberta?.pendencias !== undefined && emAberto(dados);
+      const bloco = urgente ? PRIORIDADE : dono;
+      mapa.set(bloco, [...(mapa.get(bloco) ?? []), { ...dados, urgente, dono }]);
+    };
     for (const item of aberta?.itensNaoConformes ?? []) {
       const { itemId, descricao, grupo } = item;
       if (item.pessoas && item.pessoas.length > 0) {
         for (const pessoa of item.pessoas) {
           const { colaborador, quantidade = 1, ...resto } = pessoa;
-          incluir(colaborador, { ...resto, chave: `${itemId}:${colaborador}`, descricao, grupo, quantidade, observacao: item.observacao });
+          incluir(colaborador, { ...resto, chave: `${itemId}:${colaborador}`, descricao, grupo, quantidade, observacao: item.observacao }, item.prioridade);
         }
       } else {
         const faltante = item.status === "faltante";
@@ -334,18 +351,19 @@
           resolvidaEm: item.resolvidaEm,
           resolvidaPor: item.resolvidaPor,
           repetidaEm: item.repetidaEm,
-        });
+        }, item.prioridade);
       }
     }
     const espera = (achado: Achado) => Number(Boolean(achado.resolvidaEm || achado.repetidaEm));
     return [...mapa]
       .map(([titulo, itens]) => ({
-        titulo: titulo || "Itens da equipe",
+        titulo: titulo === PRIORIDADE ? "Prioridade: resolva primeiro" : titulo || "Itens da equipe",
+        prioridade: titulo === PRIORIDADE,
         daEquipe: titulo === "",
         // O que continua em aberto vem antes.
         itens: itens.sort((a, b) => espera(a) - espera(b) || a.descricao.localeCompare(b.descricao)),
       }))
-      .sort((a, b) => Number(b.daEquipe) - Number(a.daEquipe) || a.titulo.localeCompare(b.titulo));
+      .sort((a, b) => Number(b.prioridade) - Number(a.prioridade) || Number(b.daEquipe) - Number(a.daEquipe) || a.titulo.localeCompare(b.titulo));
   });
 
   // Fotos da blitz numa sequência só: as da inspeção e, depois, as dos itens para troca.
@@ -355,7 +373,7 @@
     for (const bloco of blocos) {
       for (const achado of bloco.itens) {
         if (!achado.foto?.url) continue;
-        lista.push({ url: achado.foto.url, legenda: `Para troca: ${achado.descricao}${bloco.daEquipe ? "" : `, de ${bloco.titulo}`}` });
+        lista.push({ url: achado.foto.url, legenda: `Para troca: ${achado.descricao}${achado.dono ? `, de ${achado.dono}` : ""}` });
       }
     }
     return lista;
@@ -399,7 +417,7 @@
 {/snippet}
 
 {#snippet linhaAchado(achado: Achado)}
-  <li class="achado">
+  <li class="achado" class:alerta-prioridade={achado.urgente}>
     {#if achado.foto}
       {@const url = achado.foto.url}
       {#if url}
@@ -411,12 +429,12 @@
       {/if}
     {/if}
     <div class="achado-corpo">
-      <span class="achado-nome">{achado.descricao}</span>
+      <span class="achado-nome">{#if achado.urgente}<SinalPrioridade />{/if}{achado.descricao}</span>
       <span class="achado-meta">
         <span class="chip" class:chip-falta={achado.status === "faltante"} class:chip-atencao={achado.status === "troca"}>
           {achado.status === "faltante" ? "Faltante" : "Troca"}{achado.quantidade > 1 ? ` ×${achado.quantidade}` : ""}
         </span>
-        {achado.grupo}{achado.exigida ? `, a equipe precisa de ${achado.exigida}` : ""}
+        {achado.grupo}{achado.urgente ? `, ${achado.dono ? `de ${achado.dono}` : "da equipe"}` : ""}{achado.exigida ? `, a equipe precisa de ${achado.exigida}` : ""}
       </span>
       {#if achado.observacao}<span class="achado-obs">{achado.observacao}</span>{/if}
     </div>
@@ -573,6 +591,7 @@
                             onclick={() => abrir(blitz.id)}
                           >
                             <span class="linha-titulo">
+                              {#if temUrgente(blitz)}<SinalPrioridade />{/if}
                               <strong class="prefixo">{blitz.prefixo}</strong>
                               <SeloGrupo prefixo={blitz.prefixo} />
                             </span>
@@ -1174,6 +1193,11 @@
     font-weight: 500;
     line-height: 1.35;
     overflow-wrap: anywhere;
+  }
+
+  .achado-nome :global(svg) {
+    margin-right: 6px;
+    vertical-align: -5px;
   }
 
   .achado-meta {

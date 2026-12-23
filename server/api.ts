@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import * as XLSX from "xlsx";
 import {
+  alertaDePrioridade,
   DIAS_PENDENCIA_ANTIGA,
   ESCOPOS,
   GRUPOS_EQUIPE,
@@ -873,7 +874,7 @@ async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
     const itensBlitz = itensPorBlitz.get(blitz.id) ?? [];
     const naoConformes = itensBlitz
       .filter((item) => item.status !== "ok")
-      .map((item): ItemBlitz & { descricao: string; grupo: Item["grupo"]; pessoas?: PessoaPendente[] } => {
+      .map((item): ItemBlitz & { descricao: string; grupo: Item["grupo"]; prioridade: boolean; pessoas?: PessoaPendente[] } => {
         const material = catalogo.porId.get(item.item_id);
         return {
           itemId: item.item_id,
@@ -885,6 +886,7 @@ async function carregarBlitzes(mes: string | null): Promise<BlitzResumo[]> {
           ...(item.foto ? { foto: { caminho: item.foto } } : {}),
           descricao: material?.descricao ?? `Item ${item.item_id}`,
           grupo: material?.grupo ?? "EPC",
+          prioridade: material?.prioridade ?? false,
           pessoas: pessoasPorItem
             .get(`${blitz.id}:${item.item_id}`)
             ?.sort((a, b) => a.colaborador.localeCompare(b.colaborador)),
@@ -1472,6 +1474,7 @@ async function carregarOcorrencias(): Promise<Pendencia[]> {
       itemId,
       descricao: material?.descricao ?? `Item ${itemId}`,
       grupo: material?.grupo ?? ("EPC" as Item["grupo"]),
+      prioridade: material?.prioridade ?? false,
       prefixo: blitz?.prefixo ?? "",
       processo: blitz?.processo ?? null,
       data: blitz?.data ?? "",
@@ -1714,6 +1717,7 @@ const COLUNAS_PENDENCIAS = [
   "Processo",
   "Material",
   "Grupo",
+  "Prioridade",
   "Situação",
   "Quantidade",
   "Valor (R$)",
@@ -1725,7 +1729,9 @@ const COLUNAS_PENDENCIAS = [
 ] as const;
 
 async function exportarPendencias(filtro: FiltroSituacao): Promise<Response> {
-  const lista = filtrarPendencias(await carregarPendencias(), filtro);
+  // As de prioridade em aberto vêm primeiro, como na tela.
+  const urgente = (p: Pendencia) => Number(p.prioridade && p.resolvidaEm === null);
+  const lista = filtrarPendencias(await carregarPendencias(), filtro).sort((a, b) => urgente(b) - urgente(a));
   const formatarDia = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
   const linhas = lista.map((p) => ({
     "Data da blitz": formatarDia(p.data),
@@ -1734,6 +1740,7 @@ async function exportarPendencias(filtro: FiltroSituacao): Promise<Response> {
     Processo: p.processo ?? "",
     Material: p.descricao,
     Grupo: p.grupo,
+    Prioridade: p.prioridade ? "Sim" : "",
     Situação: p.status === "faltante" ? "Faltante" : "Troca",
     Quantidade: p.quantidade,
     "Valor (R$)": Math.round(p.preco * p.quantidade * 100) / 100,
@@ -1809,8 +1816,10 @@ async function montarDashboard(mes: string | null): Promise<Dashboard> {
 
   // Situação das pendências por equipe, de qualquer blitz: o que ainda está em aberto e o que já foi resolvido no Controle.
   const pendenciasPorEquipe = new Map<string, { abertas: number; resolvidas: number; ultima: string | null }>();
+  const prioritariasPorEquipe = new Map<string, number>();
   for (const p of pendencias ?? []) {
     const atual = pendenciasPorEquipe.get(p.prefixo) ?? { abertas: 0, resolvidas: 0, ultima: null };
+    if (p.resolvidaEm === null && p.prioridade) prioritariasPorEquipe.set(p.prefixo, (prioritariasPorEquipe.get(p.prefixo) ?? 0) + 1);
     if (p.resolvidaEm === null) atual.abertas += 1;
     else {
       atual.resolvidas += 1;
@@ -1846,6 +1855,7 @@ async function montarDashboard(mes: string | null): Promise<Dashboard> {
       ultimaDeTodas: ultimaDeTodas.get(equipe.prefixo) ?? null,
       conforme: ultima ? doUltimoDia.every((blitz) => blitz.conforme) : null,
       ultimoEscopo,
+      prioritarias: prioritariasPorEquipe.get(equipe.prefixo) ?? 0,
       ...situacaoDasPendencias(pendencias ? (pendenciasPorEquipe.get(equipe.prefixo) ?? { abertas: 0, resolvidas: 0, ultima: null }) : null),
     };
   });
@@ -1865,6 +1875,7 @@ async function montarDashboard(mes: string | null): Promise<Dashboard> {
       itemId: p.itemId,
       descricao: p.descricao,
       grupo: p.grupo,
+      prioridade: p.prioridade,
       itens: 0,
       unidades: 0,
       equipes: 0,
@@ -1877,7 +1888,7 @@ async function montarDashboard(mes: string | null): Promise<Dashboard> {
   }
   const materiais = [...porMaterial.values()]
     .map(({ prefixos, ...material }) => ({ ...material, equipes: prefixos.size }))
-    .sort((a, b) => b.itens - a.itens || b.unidades - a.unidades || a.descricao.localeCompare(b.descricao));
+    .sort((a, b) => Number(b.prioridade) - Number(a.prioridade) || b.itens - a.itens || b.unidades - a.unidades || a.descricao.localeCompare(b.descricao));
 
   const hoje = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const limite = new Date(Date.parse(hoje) - DIAS_PENDENCIA_ANTIGA * 86_400_000).toISOString().slice(0, 10);
@@ -1903,6 +1914,7 @@ async function montarDashboard(mes: string | null): Promise<Dashboard> {
           antigas: abertas.filter((p) => p.data.slice(0, 10) < limite).length,
           encontradas: doPeriodo.length,
           resolvidas: doPeriodo.filter((p) => p.resolvidaEm !== null).length,
+          prioridade: alertaDePrioridade(pendencias),
         }
       : null,
     participantes,
@@ -2224,6 +2236,7 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   if (matchBlitz && metodo === "DELETE") return removerBlitz(Number(matchBlitz[1]));
 
   if (metodo === "GET" && caminho === "/api/pendencias") return resposta(await listarPendencias(lerFiltroPendencias(url)));
+  if (metodo === "GET" && caminho === "/api/pendencias/prioridade") return resposta(alertaDePrioridade(await carregarPendencias()));
   if (metodo === "GET" && caminho === "/api/pendencias/exportar") return exportarPendencias(lerFiltroPendencias(url));
   if (metodo === "POST" && caminho === "/api/pendencias/resolver") return resolverPendencia(await lerJson(req), usuario);
   if (metodo === "POST" && caminho === "/api/pendencias/importar-baixas") return importarBaixas(req, url, usuario);

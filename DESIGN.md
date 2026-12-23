@@ -95,6 +95,7 @@ Cantos de 4px nas etiquetas, 6px nos painéis e campos. Ilhó da etiqueta é uma
 - **Segmento de situação**: três botões OK / Não OK / Faltante por item, sem valor padrão. A selecionada assume a cor do status. Em Não OK ou Faltante, um contador informa quantas unidades (quando o item exige mais de uma).
 - **Trilho e preenchimento**: progresso e rankings, animados na entrada.
 - **Situação com cor**: vermelho só para Faltante; Não OK em âmbar; OK em verde. Ações (registrar, instalar, salvar) no vinho da marca, nunca em âmbar nem no vermelho-alaranjado de Faltante.
+- **Alerta de prioridade** (`.alerta-prioridade` e `SinalPrioridade`): "!" e fundo vermelho claro piscando, 0,7 s para cada lado. É a única coisa que pisca no sistema e só vale para material de prioridade em aberto.
 - **Rótulos de situação**: os mesmos nomes dos botões, em qualquer lugar da tela: OK, Faltante, Não OK.
 - **Planilha de equipes**: exportar e importar na aba Equipes. Importar cria e atualiza por prefixo e nunca remove; erros de linha viram um aviso só.
 - **Ícone de tema**: `IconeTema` é o único ícone de tema, usado no cabeçalho e no login.
