@@ -13,6 +13,7 @@
   import Carregando from "./Carregando.svelte";
   import Colaboradores from "./Colaboradores.svelte";
   import FichaEquipe from "./FichaEquipe.svelte";
+  import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
     ativo: boolean;
@@ -145,7 +146,7 @@
     if (f.grupo && equipe.grupo !== f.grupo) return false;
     if (palavras.length === 0) return true;
     const texto = normalizarTexto(
-      [equipe.prefixo, equipe.nome, equipe.responsavel, equipe.supervisor, equipe.coordenador, equipe.gerencia, equipe.base].join(" "),
+      [equipe.prefixo, equipe.prefixoAntigo, equipe.nome, equipe.responsavel, equipe.supervisor, equipe.coordenador, equipe.gerencia, equipe.base].join(" "),
     );
     return palavras.every((palavra) => texto.includes(palavra));
   }
@@ -185,7 +186,7 @@
       tipo: (equipe) => (equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"),
       sugestao: (equipe) => {
         const sugestao = sugestoes.get(equipe.prefixo);
-        return sugestao ? `Parece ${nomeTipo(sugestao.tipoId)}` : "Sem sugestão";
+        return sugestao ? `Parece ${nomeTipo(sugestao)}` : "Sem sugestão";
       },
     };
     const mapa = new Map<string, Equipe[]>();
@@ -321,7 +322,7 @@
       const pares = naTela.flatMap((equipe) => {
         if (valor !== USAR_SUGESTAO) return [{ prefixo: equipe.prefixo, valor }];
         const sugestao = sugestoes.get(equipe.prefixo);
-        return sugestao ? [{ prefixo: equipe.prefixo, valor: sugestao.tipoId }] : [];
+        return sugestao ? [{ prefixo: equipe.prefixo, valor: sugestao }] : [];
       });
       const antes = naTela.map((equipe) => ({ prefixo: equipe.prefixo, valor: equipe[campo] }));
       const mexidas = new Set(pares.map((par) => par.prefixo));
@@ -410,7 +411,8 @@
     if (!arquivo) return;
     const pergunta =
       `Importar equipes de "${arquivo.name}"?\n\nA planilha precisa ter as mesmas colunas da exportada. ` +
-      "Prefixo já cadastrado é atualizado, prefixo novo é criado e nenhuma equipe é removida.";
+      "Prefixo já cadastrado é atualizado, prefixo novo é criado e nenhuma equipe é removida. " +
+      "Tipo em branco mantém o que está no cadastro.";
     if (!confirm(pergunta)) return;
 
     importando = true;
@@ -498,7 +500,7 @@
       {#if podeEditar() && sugestoes.size > 0 && organizar !== "sugestao"}
         <div class="sugestoes">
           <p>
-            <strong>Dá para definir o tipo de {plural(sugestoes.size, "equipe", "equipes")} pelo prefixo.</strong>
+            <strong>Dá para definir o tipo de {plural(sugestoes.size, "equipe", "equipes")} pelo prefixo e pela função.</strong>
             Sem o tipo, quem faz a blitz precisa escolhê-lo no app de campo.
           </p>
           <button type="button" class="botao" onclick={revisarSugestoes}>Revisar sugestões</button>
@@ -601,8 +603,9 @@
                   <button type="button" class="linha" onclick={() => (ficha = { equipe })}>
                     <span class="quem">
                       <strong class="prefixo">{equipe.prefixo}</strong>
-                      {#if equipe.grupo}<span class="chip chip-grupo">{equipe.grupo}</span>{/if}
+                      <SeloGrupo grupo={equipe.grupo} />
                       {#if equipe.status === "inativo"}<span class="chip">Inativa</span>{/if}
+                      {#if equipe.prefixoAntigo}<span class="antigo" title="Prefixo antigo">{equipe.prefixoAntigo}</span>{/if}
                     </span>
                     <span class="tipo" class:falta={!equipe.tipoId}>{equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"}</span>
                     <span class="onde">{equipe.processo ?? "Sem processo"}{equipe.base ? `, base ${equipe.base}` : ""}</span>
@@ -615,8 +618,8 @@
                   {#if comBotaoDeSugestao}
                     <span class="usar">
                       {#if sugestao}
-                        <button type="button" class="botao-secundario" disabled={ocupado} onclick={() => usarSugestao(equipe, sugestao.tipoId)}>
-                          Usar {nomeTipo(sugestao.tipoId)}
+                        <button type="button" class="botao-secundario" disabled={ocupado} onclick={() => usarSugestao(equipe, sugestao)}>
+                          Usar {nomeTipo(sugestao)}
                         </button>
                       {/if}
                     </span>
@@ -930,6 +933,12 @@
     font-family: var(--fonte-codigo);
     font-weight: 500;
     letter-spacing: -0.01em;
+  }
+
+  .antigo {
+    flex-basis: 100%;
+    color: var(--tinta-suave);
+    font-size: 0.86rem;
   }
 
   .tipo {

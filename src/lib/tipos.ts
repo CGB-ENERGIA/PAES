@@ -70,8 +70,10 @@ export interface Equipe {
   gerencia: string | null;
   base: string | null;
   processo: string | null;
-  // Grupo da equipe (por exemplo, SPOT), mostrado como selo. Nulo = sem grupo.
+  // Grupo da equipe (ANCORA ou SPOT), mostrado como selo. Nulo = sem grupo.
   grupo: string | null;
+  // Código usado antes do atual, com a função (LGV001/PLANTÃO). Nulo = não tem.
+  prefixoAntigo: string | null;
   status: StatusEquipe;
   // Nulo nas equipes importadas da planilha, até o tipo ser definido.
   tipoId: string | null;

@@ -2,8 +2,8 @@
   import { untrack } from "svelte";
   import { GRUPOS_EQUIPE, PROCESSOS } from "../compartilhado";
   import type { DadosEquipe, Equipe, StatusEquipe, TipoEquipe } from "../tipos";
-  import type { Sugestao } from "../sugestaoTipo";
   import Gaveta from "./Gaveta.svelte";
+  import SeloGrupo from "./SeloGrupo.svelte";
 
   interface Props {
     // Nulo = equipe nova.
@@ -12,7 +12,8 @@
     // Nomes e bases já usados no cadastro, para completar enquanto digita.
     bases: string[];
     pessoas: { responsavel: string[]; supervisor: string[]; coordenador: string[]; gerencia: string[] };
-    sugestao: Sugestao | null;
+    // Tipo sugerido para quem está sem.
+    sugestao: string | null;
     editavel: boolean;
     // Gravam e fecham. Se falhar, a ficha continua aberta com o que foi digitado e mostra o erro.
     salvar: (prefixo: string, dados: DadosEquipe) => Promise<void>;
@@ -25,6 +26,7 @@
   // A ficha é montada de novo a cada equipe, então o formulário parte dos valores de quando ela abriu.
   const inicial = untrack(() => ({
     prefixo: equipe?.prefixo ?? "",
+    prefixoAntigo: equipe?.prefixoAntigo ?? "",
     nome: equipe?.nome ?? "",
     responsavel: equipe?.responsavel ?? "",
     supervisor: equipe?.supervisor ?? "",
@@ -72,6 +74,7 @@
     const texto = (valor: string) => valor.trim() || null;
     void executar(() =>
       salvar(prefixo, {
+        prefixoAntigo: texto(form.prefixoAntigo),
         nome: texto(nomeProprio ? form.nome : form.responsavel),
         responsavel: texto(form.responsavel),
         supervisor: texto(form.supervisor),
@@ -97,9 +100,10 @@
 {#snippet selos()}
   {#if equipe}
     <span class="chip">{equipe.processo ?? "Sem processo"}</span>
-    {#if equipe.grupo}<span class="chip chip-grupo">{equipe.grupo}</span>{/if}
+    <SeloGrupo grupo={equipe.grupo} />
     {#if equipe.status === "inativo"}<span class="chip">Inativa</span>{/if}
     <span>{equipe.base ? `Base ${equipe.base}` : "Sem base"}</span>
+    {#if equipe.prefixoAntigo}<span>Antes {equipe.prefixoAntigo}</span>{/if}
   {/if}
 {/snippet}
 
@@ -143,8 +147,8 @@
           <p class="ajuda">
             Sem tipo, quem faz a blitz precisa escolher o tipo no app de campo.
             {#if sugestao}
-              {@const tipoId = sugestao.tipoId}
-              <button type="button" class="botao-texto" onclick={() => (form.tipoId = tipoId)}>Usar {nomeTipo(tipoId)}, pelo prefixo</button>
+              {@const tipoId = sugestao}
+              <button type="button" class="botao-texto" onclick={() => (form.tipoId = tipoId)}>Usar {nomeTipo(tipoId)}, como sugerido</button>
             {/if}
           </p>
         {/if}
@@ -184,6 +188,11 @@
         </div>
       </div>
     </section>
+
+    <label class="campo">
+      <span>Prefixo antigo</span>
+      <input class="prefixo" bind:value={form.prefixoAntigo} maxlength="60" placeholder="BCB005/CORTE E RELIGAÇÃO" autocomplete="off" />
+    </label>
 
     <section aria-labelledby="titulo-pessoas">
       <h4 id="titulo-pessoas">Quem responde</h4>

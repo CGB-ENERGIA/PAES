@@ -4,7 +4,7 @@ import type { AlertaPrioridade, Pendencia, StatusItem } from "./tipos";
 export const PROCESSOS = ["GSTC", "GOMAN", "GERE"] as const;
 
 // Grupos de equipe, além do processo. A equipe do grupo ganha um selo com o nome dele nas telas.
-export const GRUPOS_EQUIPE = ["SPOT"] as const;
+export const GRUPOS_EQUIPE = ["ANCORA", "SPOT"] as const;
 
 // O que uma blitz verificou: tudo (EPI e EPC), só o EPI ou só o EPC.
 export const ESCOPOS = ["todos", "epi", "epc"] as const;

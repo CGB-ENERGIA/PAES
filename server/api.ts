@@ -136,25 +136,34 @@ async function lerJson<T = Record<string, unknown>>(req: Request): Promise<T> {
 
 // ---------- Equipes ----------
 
-const COLUNAS_EQUIPE_BASE = "prefixo, nome, responsavel, supervisor, coordenador, gerencia, base, processo, status, tipo_id";
+const COLUNAS_EQUIPE_BASE =
+  "prefixo, nome, responsavel, supervisor, coordenador, gerencia, base, processo, grupo, status, tipo_id";
 
-// A coluna grupo vem da migração 20261209100000_grupo_spot_construcao_spot.sql. Enquanto ela não rodou, o cadastro
-// continua funcionando sem o grupo: a leitura e a gravação tentam com a coluna e, se o banco não a tem, repetem sem ela.
+// A coluna prefixo_antigo vem da migração 20261223120000_equipes_prefixo_antigo.sql. Enquanto ela não rodou, o cadastro
+// continua funcionando sem ela: a leitura e a gravação tentam com a coluna e, se o banco não a tem, repetem sem.
 // Depois de uma falha a coluna só é tentada de novo após alguns segundos, para a migração passar a valer sem reiniciar.
-const ESPERA_SEM_COLUNA_GRUPO_MS = 30_000;
-let semColunaGrupoAte = 0;
-const usarColunaGrupo = () => Date.now() >= semColunaGrupoAte;
-const colunasEquipe = (comGrupo: boolean) => (comGrupo ? `${COLUNAS_EQUIPE_BASE}, grupo` : COLUNAS_EQUIPE_BASE);
+const ESPERA_SEM_COLUNA_ANTIGO_MS = 30_000;
+const MENSAGEM_SEM_PREFIXO_ANTIGO =
+  "O prefixo antigo ainda não está ativo no banco. Rode a migração 20261223120000_equipes_prefixo_antigo.sql no Supabase.";
+let semColunaAntigoAte = 0;
+const usarColunaAntigo = () => Date.now() >= semColunaAntigoAte;
+const colunasEquipe = (comAntigo: boolean) => (comAntigo ? `${COLUNAS_EQUIPE_BASE}, prefixo_antigo` : COLUNAS_EQUIPE_BASE);
 
-function semGrupoNoBanco(erro: { code?: string } | null): boolean {
+function semAntigoNoBanco(erro: { code?: string } | null): boolean {
   if (!colunaAusente(erro)) return false;
-  semColunaGrupoAte = Date.now() + ESPERA_SEM_COLUNA_GRUPO_MS;
+  semColunaAntigoAte = Date.now() + ESPERA_SEM_COLUNA_ANTIGO_MS;
   return true;
 }
 
-function retirarGrupo<T extends { grupo?: unknown }>(dados: T): Omit<T, "grupo"> {
-  const { grupo: _grupo, ...resto } = dados;
+function retirarAntigo<T extends { prefixo_antigo?: string | null }>(dados: T): Omit<T, "prefixo_antigo"> {
+  const { prefixo_antigo: _antigo, ...resto } = dados;
   return resto;
+}
+
+// Numa equipe só, um prefixo antigo digitado não pode se perder em silêncio.
+function semAntigoDigitado<T extends { prefixo_antigo?: string | null }>(dados: T): Omit<T, "prefixo_antigo"> {
+  if (dados.prefixo_antigo) throw new ErroValidacao(MENSAGEM_SEM_PREFIXO_ANTIGO, 503);
+  return retirarAntigo(dados);
 }
 
 interface LinhaEquipe {
@@ -166,7 +175,8 @@ interface LinhaEquipe {
   gerencia: string | null;
   base: string | null;
   processo: string | null;
-  grupo?: string | null;
+  grupo: string | null;
+  prefixo_antigo?: string | null;
   status: "ativo" | "inativo";
   tipo_id: string | null;
 }
@@ -181,13 +191,14 @@ function paraEquipe(linha: LinhaEquipe): Equipe {
     gerencia: linha.gerencia,
     base: linha.base,
     processo: linha.processo,
-    grupo: linha.grupo ?? null,
+    grupo: linha.grupo,
+    prefixoAntigo: linha.prefixo_antigo ?? null,
     status: linha.status,
     tipoId: linha.tipo_id,
   };
 }
 
-// Grupo opcional: vazio vira nulo; só vale um dos grupos conhecidos (SPOT), sem diferenciar maiúscula.
+// Grupo opcional: vazio vira nulo; só vale um dos grupos conhecidos (ANCORA e SPOT), sem diferenciar maiúscula.
 function validarGrupo(valor: unknown): string | null {
   const texto = textoOpcional(valor, "Grupo", 40);
   if (texto === null) return null;
@@ -216,6 +227,8 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
   const tipoId = corpo.tipoId === undefined || corpo.tipoId === null || corpo.tipoId === "" ? null : validarTipo(corpo.tipoId);
   // O grupo só entra nos dados quando veio no corpo: uma planilha sem a coluna Grupo não apaga o grupo das equipes.
   const grupo = corpo.grupo === undefined ? {} : { grupo: validarGrupo(corpo.grupo) };
+  // O mesmo vale para o prefixo antigo.
+  const antigo = corpo.prefixoAntigo === undefined ? {} : { prefixo_antigo: textoOpcional(corpo.prefixoAntigo, "Prefixo antigo", 60) };
   return {
     nome: textoOpcional(corpo.nome, "Nome", 120),
     responsavel: textoOpcional(corpo.responsavel, "Responsável", 120),
@@ -227,14 +240,15 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
     status,
     tipo_id: tipoId,
     ...grupo,
+    ...antigo,
   };
 }
 
 async function listarEquipes(): Promise<Equipe[]> {
-  const consultar = (comGrupo: boolean) =>
-    lerTodas<LinhaEquipe>((de, ate) => db.from("equipes").select(colunasEquipe(comGrupo)).order("prefixo").range(de, ate));
-  let resultado = await consultar(usarColunaGrupo());
-  if (semGrupoNoBanco(resultado.error)) resultado = await consultar(false);
+  const consultar = (comAntigo: boolean) =>
+    lerTodas<LinhaEquipe>((de, ate) => db.from("equipes").select(colunasEquipe(comAntigo)).order("prefixo").range(de, ate));
+  let resultado = await consultar(usarColunaAntigo());
+  if (semAntigoNoBanco(resultado.error)) resultado = await consultar(false);
   if (resultado.error) throw resultado.error;
   return resultado.data.map(paraEquipe);
 }
@@ -247,6 +261,7 @@ const tipoIdPorNome = new Map(TIPOS.map((tipo) => [normalizarTexto(tipo.nome), t
 // Colunas da planilha, na ordem em que aparecem. O mesmo texto é usado para ler de volta na importação.
 const COLUNAS_PLANILHA = [
   "Prefixo",
+  "Prefixo antigo",
   "Nome",
   "Responsável",
   "Supervisor",
@@ -262,6 +277,7 @@ const COLUNAS_PLANILHA = [
 function equipeParaLinha(equipe: Equipe): Record<(typeof COLUNAS_PLANILHA)[number], string> {
   return {
     Prefixo: equipe.prefixo,
+    "Prefixo antigo": equipe.prefixoAntigo ?? "",
     Nome: equipe.nome ?? "",
     Responsável: equipe.responsavel ?? "",
     Supervisor: equipe.supervisor ?? "",
@@ -297,6 +313,9 @@ async function exportarEquipes(): Promise<Response> {
 // Lê os cabeçalhos da planilha sem exigir grafia exata: sem acento, sem maiúsculas, com variações aceitas.
 const CABECALHOS_ACEITOS: Record<string, string> = {
   prefixo: "Prefixo",
+  "prefixo novo": "Prefixo",
+  "prefixo antigo": "Prefixo antigo",
+  "prefixos antigos": "Prefixo antigo",
   nome: "Nome",
   responsavel: "Responsável",
   supervisor: "Supervisor",
@@ -313,7 +332,7 @@ const CABECALHOS_ACEITOS: Record<string, string> = {
 function linhaDaPlanilha(bruta: Record<string, unknown>): Partial<Record<(typeof COLUNAS_PLANILHA)[number], string>> {
   const linha: Partial<Record<(typeof COLUNAS_PLANILHA)[number], string>> = {};
   for (const [cabecalho, valor] of Object.entries(bruta)) {
-    const canonico = CABECALHOS_ACEITOS[normalizarTexto(cabecalho).trim()];
+    const canonico = CABECALHOS_ACEITOS[normalizarTexto(cabecalho).replace(/\s+/g, " ").trim()];
     if (!canonico) continue;
     linha[canonico as (typeof COLUNAS_PLANILHA)[number]] = valor === null || valor === undefined ? "" : String(valor).trim();
   }
@@ -366,11 +385,16 @@ async function importarEquipes(req: Request): Promise<Response> {
     throw new ErroValidacao(`A planilha tem mais de ${LIMITE_LINHAS_IMPORTACAO} linhas. Importe em partes menores.`);
   }
 
-  const { data: existentes, error: erroExistentes } = await lerTodas<{ prefixo: string }>((de, ate) =>
-    db.from("equipes").select("prefixo").order("prefixo").range(de, ate),
+  const { data: existentes, error: erroExistentes } = await lerTodas<{ prefixo: string; tipo_id: string | null }>((de, ate) =>
+    db.from("equipes").select("prefixo, tipo_id").order("prefixo").range(de, ate),
   );
   if (erroExistentes) throw erroExistentes;
-  const prefixosExistentes = new Set(existentes.map((linha) => linha.prefixo));
+  const tiposAtuais = new Map(existentes.map((linha) => [linha.prefixo, linha.tipo_id]));
+
+  // Sem a coluna do prefixo é a planilha errada: um aviso só, em vez de um erro por linha.
+  if (!linhasBrutas.some((linha) => linhaDaPlanilha(linha).Prefixo)) {
+    throw new ErroValidacao("A planilha precisa ter a coluna Prefixo (ou Prefixo novo).");
+  }
 
   const erros: string[] = [];
   const prefixosNaPlanilha = new Set<string>();
@@ -395,7 +419,8 @@ async function importarEquipes(req: Request): Promise<Response> {
     }
 
     const tipoTexto = linha["Tipo de equipe"] ?? "";
-    let tipoId: string | null = null;
+    // Tipo em branco não apaga o do cadastro: uma planilha antiga desfaria a classificação feita depois dela.
+    let tipoId: string | null = tiposAtuais.get(prefixo) ?? null;
     if (tipoTexto) {
       const encontrado = tipoIdPorNome.get(normalizarTexto(tipoTexto));
       if (!encontrado) {
@@ -425,6 +450,8 @@ async function importarEquipes(req: Request): Promise<Response> {
         processo: linha.Processo,
         // Sem a coluna Grupo na planilha, o grupo das equipes não muda.
         grupo: linha.Grupo,
+        // Nem o prefixo antigo.
+        prefixoAntigo: linha["Prefixo antigo"],
         status,
         tipoId,
       });
@@ -444,19 +471,21 @@ async function importarEquipes(req: Request): Promise<Response> {
 
   for (let inicio = 0; inicio < registros.length; inicio += TAMANHO_LOTE_IMPORTACAO) {
     const lote = registros.slice(inicio, inicio + TAMANHO_LOTE_IMPORTACAO);
-    let { error } = await db.from("equipes").upsert(usarColunaGrupo() ? lote : lote.map(retirarGrupo), { onConflict: "prefixo" });
-    if (semGrupoNoBanco(error)) {
-      ({ error } = await db.from("equipes").upsert(lote.map(retirarGrupo), { onConflict: "prefixo" }));
+    let { error } = await db.from("equipes").upsert(usarColunaAntigo() ? lote : lote.map(retirarAntigo), { onConflict: "prefixo" });
+    if (semAntigoNoBanco(error)) {
+      ({ error } = await db.from("equipes").upsert(lote.map(retirarAntigo), { onConflict: "prefixo" }));
     }
     if (error) throw error;
   }
 
-  const criadas = registros.filter((registro) => !prefixosExistentes.has(registro.prefixo)).length;
+  if (!usarColunaAntigo() && registros.some((registro) => registro.prefixo_antigo)) erros.unshift(MENSAGEM_SEM_PREFIXO_ANTIGO);
+
+  const criadas = registros.filter((registro) => !tiposAtuais.has(registro.prefixo)).length;
   const resultado: ResultadoImportacaoEquipes = {
     processadas: linhasBrutas.length,
     criadas,
     atualizadas: registros.length - criadas,
-    ignoradas: erros.length,
+    ignoradas: linhasBrutas.length - registros.length,
     erros: erros.slice(0, 50),
   };
   return resposta(resultado);
@@ -654,14 +683,14 @@ function limitarEnviosCampo(req: Request) {
 async function criarEquipe(corpo: Record<string, unknown>): Promise<Response> {
   const prefixo = normalizarPrefixo(corpo.prefixo);
   const dados = validarDadosEquipe(corpo);
-  const inserir = (comGrupo: boolean) =>
+  const inserir = (comAntigo: boolean) =>
     db
       .from("equipes")
-      .insert({ prefixo, ...(comGrupo ? dados : retirarGrupo(dados)) })
-      .select(colunasEquipe(comGrupo))
+      .insert({ prefixo, ...(comAntigo ? dados : semAntigoDigitado(dados)) })
+      .select(colunasEquipe(comAntigo))
       .single();
-  let resultado = await inserir(usarColunaGrupo());
-  if (semGrupoNoBanco(resultado.error)) resultado = await inserir(false);
+  let resultado = await inserir(usarColunaAntigo());
+  if (semAntigoNoBanco(resultado.error)) resultado = await inserir(false);
   const { data, error } = resultado;
   if (error?.code === "23505") throw new ErroValidacao(`A equipe ${prefixo} já está cadastrada.`, 409);
   if (error) throw error;
@@ -671,14 +700,14 @@ async function criarEquipe(corpo: Record<string, unknown>): Promise<Response> {
 // Substitui os campos editáveis da equipe. Os campos não enviados ficam vazios.
 async function atualizarEquipe(prefixoAtual: string, corpo: Record<string, unknown>): Promise<Response> {
   const dados = validarDadosEquipe(corpo);
-  const atualizar = (comGrupo: boolean) =>
+  const atualizar = (comAntigo: boolean) =>
     db
       .from("equipes")
-      .update(comGrupo ? dados : retirarGrupo(dados))
+      .update(comAntigo ? dados : semAntigoDigitado(dados))
       .eq("prefixo", prefixoAtual)
-      .select(colunasEquipe(comGrupo));
-  let resultado = await atualizar(usarColunaGrupo());
-  if (semGrupoNoBanco(resultado.error)) resultado = await atualizar(false);
+      .select(colunasEquipe(comAntigo));
+  let resultado = await atualizar(usarColunaAntigo());
+  if (semAntigoNoBanco(resultado.error)) resultado = await atualizar(false);
   const { data, error } = resultado;
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Equipe não encontrada.", 404);
@@ -709,20 +738,17 @@ async function alterarEquipesEmLote(corpo: Record<string, unknown>): Promise<Res
 
   const coluna = COLUNA_DO_CAMPO[campo as CampoEmLote];
   const valor = (validarDadosEquipe({ [campo]: corpo.valor ?? null, ...(campo === "status" ? {} : { status: "ativo" }) }) as Record<string, unknown>)[coluna];
-  const alteradas: Equipe[] = [];
+  const alteradas = new Set<string>();
   for (let inicio = 0; inicio < prefixos.length; inicio += LOTE_IDS_BLITZ) {
     const { data, error } = await db
       .from("equipes")
       .update({ [coluna]: valor })
       .in("prefixo", prefixos.slice(inicio, inicio + LOTE_IDS_BLITZ) as string[])
-      .select(colunasEquipe(usarColunaGrupo()));
-    if (colunaAusente(error)) {
-      throw new ErroValidacao("O grupo ainda não está ativo no banco. Rode a migração 20261209100000_grupo_spot_construcao_spot.sql no Supabase.", 503);
-    }
+      .select("prefixo");
     if (error) throw error;
-    alteradas.push(...(data as unknown as LinhaEquipe[]).map(paraEquipe));
+    for (const linha of data) alteradas.add(linha.prefixo);
   }
-  return resposta(alteradas);
+  return resposta((await listarEquipes()).filter((equipe) => alteradas.has(equipe.prefixo)));
 }
 
 async function removerEquipe(prefixo: string): Promise<Response> {
