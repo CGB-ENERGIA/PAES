@@ -632,7 +632,7 @@
 
   .processo {
     display: grid;
-    grid-template-columns: 72px minmax(60px, 1fr) 84px 170px;
+    grid-template-columns: 116px minmax(60px, 1fr) 84px 170px;
     align-items: center;
     gap: 4px 16px;
     width: 100%;

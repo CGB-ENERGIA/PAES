@@ -205,7 +205,7 @@
     };
   }
 
-  // Todos os campos do item, com os 12 tipos: é o que a API espera a cada gravação.
+  // Todos os campos do item, com todos os tipos: é o que a API espera a cada gravação.
   const dadosDe = (item: ItemCatalogo, quantidades: Record<string, number> = {}): DadosItem => ({
     grupo: item.grupo,
     descricao: item.descricao,

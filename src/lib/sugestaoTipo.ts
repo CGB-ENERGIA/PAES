@@ -18,6 +18,7 @@ const TIPO_DA_FUNCAO: Record<string, string> = {
   "linha viva": "linha-viva",
   linhaviva: "linha-viva",
   equipamentos: "equipamentos",
+  almoxarifado: "almoxarifado",
 };
 
 const MINIMO_DE_EXEMPLOS = 2;

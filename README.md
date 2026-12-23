@@ -169,7 +169,7 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 
 ## Pendências de configuração
 
-- Lista oficial de processos em `src/lib/compartilhado.ts` (`PROCESSOS`): hoje contém GSTC, GOMAN e GERE.
+- Lista oficial de processos em `src/lib/compartilhado.ts` (`PROCESSOS`): hoje contém GSTC, GOMAN, GERE e ALMOXARIFADO.
 - Cadastro de equipes na aba **Equipes**: as equipes sem blitz só aparecem no ranking de "não participaram" depois de cadastradas.
 
 ## Equipes e colaboradores

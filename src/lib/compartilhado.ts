@@ -1,7 +1,7 @@
 import type { AlertaPrioridade, Pendencia, StatusItem } from "./tipos";
 
 // Processos que aparecem no formulário da blitz. Completar com a lista oficial.
-export const PROCESSOS = ["GSTC", "GOMAN", "GERE"] as const;
+export const PROCESSOS = ["GSTC", "GOMAN", "GERE", "ALMOXARIFADO"] as const;
 
 // Grupos de equipe, além do processo. A equipe do grupo ganha um selo com o nome dele nas telas.
 export const GRUPOS_EQUIPE = ["ANCORA", "SPOT"] as const;

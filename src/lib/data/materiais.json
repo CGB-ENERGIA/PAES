@@ -47,6 +47,10 @@
     {
       "id": "equipamentos",
       "nome": "EQUIPAMENTOS"
+    },
+    {
+      "id": "almoxarifado",
+      "nome": "ALMOXARIFADO"
     }
   ],
   "itens": [
