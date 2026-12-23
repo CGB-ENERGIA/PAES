@@ -159,7 +159,7 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - Na equipe, os itens ficam em blocos: os da equipe (EPC) e os de cada colaborador (EPI). Cada item mostra a data da blitz, quem inspecionou, a observação, a foto da troca, o valor e há quantos dias está em aberto (em destaque depois de 15).
 - **Fotos das inspeções** (recolhida) mostra a evidência de cada blitz da equipe. A lista de pendências devolve essas fotos em `evidencias`, por código de blitz, com links assinados de 1 hora.
 - A **Multa** fica no topo, em `MultaControle.svelte`, com a explicação, o termômetro e a arte para o WhatsApp no "?". Ela não segue os filtros.
-- **Importar baixas** reconhece a equipe pelo prefixo atual ou pelo **antigo**, que o GPM continua usando ("SMT002/LIGAÇÃO NOVA", ou só "SMT002", é a `MA-SMT-M001M`). A ligação é o campo Prefixo antigo do cadastro de equipes. Se nenhuma coluna tiver nome conhecido para a equipe, vale a que mais tem prefixos. Quando duas equipes têm o mesmo prefixo antigo, item da equipe não é resolvido: a prévia mostra a linha com o motivo.
+- **Importar baixas** reconhece a equipe pelo prefixo atual ou pelo **antigo**, que o GPM continua usando ("SMT002/LIGAÇÃO NOVA", ou só "SMT002", é a `MA-SMT-M001M`). A ligação é o campo Equipe GPM do cadastro de equipes. Se nenhuma coluna tiver nome conhecido para a equipe, vale a que mais tem prefixos. Quando duas equipes têm o mesmo prefixo antigo, item da equipe não é resolvido: a prévia mostra a linha com o motivo.
 - Botão **Exportar planilha** gera um `.xlsx` com o filtro de situação escolhido, incluindo as colunas Inspetor e Valor (R$).
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
 - Precisa da migração `supabase/migrations/20261106100000_pendencias_resolvidas.sql`, rodada no SQL Editor depois das anteriores. Sem ela, a aba mostra um aviso e o Dashboard continua funcionando sem esse indicador.
@@ -175,7 +175,7 @@ A aba **Equipes** tem duas partes: o cadastro das equipes e o dos **Colaboradore
 
 - A lista pode ser organizada por prefixo, responsável, base ou tipo, com busca por prefixo, pessoa ou base e filtros de processo, base, tipo e grupo. Tocar numa equipe abre a **ficha** dela (`FichaEquipe.svelte`).
 - **Sem tipo** aparece em destaque: é o tipo que diz o que a blitz cobra, e sem ele quem está em campo precisa escolher.
-- **Prefixo antigo**: o código usado antes do atual, com a função (LGV001/PLANTÃO). Aparece na lista e na ficha, e a busca acha por ele. Precisa da migração `supabase/migrations/20261223120000_equipes_prefixo_antigo.sql`, que já traz os da planilha de 10/12/2026.
+- **Equipe Campo** é o prefixo atual (LGV-E001M) e **Equipe GPM**, o prefixo antigo, com a função, que o GPM continua usando (LGV001/PLANTÃO). Os dois aparecem lado a lado na lista, na ficha e na planilha, e a busca acha por ele. Precisa da migração `supabase/migrations/20261223120000_equipes_prefixo_antigo.sql`, que já traz os da planilha de 10/12/2026.
 - **Grupo**: ANCORA ou SPOT, mostrado como selo.
 - **Sugestão de tipo** (`src/lib/sugestaoTipo.ts`): junta a função do prefixo antigo com a letra do prefixo (MA-BCB-**E**001M), comparada com as equipes já classificadas da mesma letra, processo e grupo. Se as duas discordam, não há sugestão. Nada é gravado sem confirmação.
 - **Várias de uma vez**: marcando equipes, dá para alterar tipo, processo, base, grupo, situação, supervisor, coordenador ou gerência em todas (`POST /api/equipes/lote`, que muda só o campo escolhido). Só entram as equipes que estão na tela.
@@ -188,8 +188,8 @@ reimportá-la pelo botão **Importar planilha** cria as equipes com prefixo novo
 já cadastrado. **A importação nunca remove equipes** — uma linha apagada da planilha não apaga a equipe no
 sistema; para remover, use "Remover do cadastro" na ficha da equipe.
 
-A planilha precisa manter as colunas exportadas (Prefixo, Prefixo antigo, Nome, Responsável, Supervisor, Coordenador, Gerência,
-Base, Processo, Tipo de equipe, Status). "Prefixo novo" e "Prefixos antigos" também são aceitos. **Tipo de equipe em branco mantém o do cadastro**, para uma planilha antiga não desfazer a classificação. O "Tipo de equipe" usa o nome do tipo (ex.: "A1 - MOTO"), não o código
+A planilha precisa manter as colunas exportadas (Equipe Campo, Equipe GPM, Nome, Responsável, Supervisor, Coordenador, Gerência,
+Base, Processo, Tipo de equipe, Status). Os nomes de antes ("Prefixo", "Prefixo novo", "Prefixos antigos") também são aceitos. **Tipo de equipe em branco mantém o do cadastro**, para uma planilha antiga não desfazer a classificação. O "Tipo de equipe" usa o nome do tipo (ex.: "A1 - MOTO"), não o código
 interno; "Status" aceita "Ativa" ou "Inativa". Uma linha com prefixo em branco, tipo ou processo inválido, ou
 repetida na planilha, é ignorada e relatada ao final da importação, sem interromper as demais linhas.
 

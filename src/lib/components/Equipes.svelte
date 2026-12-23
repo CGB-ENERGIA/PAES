@@ -515,7 +515,7 @@
             </button>
           {/each}
         </div>
-        <input type="search" class="busca" bind:value={busca} placeholder="Buscar prefixo, pessoa ou base" aria-label="Buscar equipe" />
+        <input type="search" class="busca" bind:value={busca} placeholder="Buscar Equipe Campo, Equipe GPM, pessoa ou base" aria-label="Buscar equipe" />
         <button
           type="button"
           class="botao-secundario alternar-filtros"
@@ -557,7 +557,7 @@
           <label class="organizar">
             <span>Organizar por</span>
             <select bind:value={organizar}>
-              <option value="prefixo">Prefixo</option>
+              <option value="prefixo">Equipe Campo</option>
               <option value="responsavel">Responsável</option>
               <option value="base">Base</option>
               <option value="tipo">Tipo de equipe</option>
@@ -576,6 +576,17 @@
                   ? "Todas as equipes têm tipo definido."
                   : "Nenhuma equipe inativa."}
           </p>
+        {/if}
+
+        <!-- Só na tela larga: em telas menores cada linha identifica a Equipe GPM ao lado do código -->
+        {#if visiveis.length > 0}
+          <div class="titulos" class:com-caixa={podeEditar()} class:com-sugestao={comBotaoDeSugestao} aria-hidden="true">
+            <span>Equipe Campo</span>
+            <span>Equipe GPM</span>
+            <span>Tipo de equipe</span>
+            <span>Processo e base</span>
+            <span>Responsável</span>
+          </div>
         {/if}
 
         {#each blocos as bloco (bloco.titulo)}
@@ -605,7 +616,10 @@
                       <strong class="prefixo">{equipe.prefixo}</strong>
                       <SeloGrupo grupo={equipe.grupo} />
                       {#if equipe.status === "inativo"}<span class="chip">Inativa</span>{/if}
-                      {#if equipe.prefixoAntigo}<span class="antigo" title="Prefixo antigo">{equipe.prefixoAntigo}</span>{/if}
+                    </span>
+                    <span class="gpm" class:suave={!equipe.prefixoAntigo}>
+                      <span class="gpm-rotulo">Equipe GPM:</span>
+                      {equipe.prefixoAntigo ?? "não informada"}
                     </span>
                     <span class="tipo" class:falta={!equipe.tipoId}>{equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"}</span>
                     <span class="onde">{equipe.processo ?? "Sem processo"}{equipe.base ? `, base ${equipe.base}` : ""}</span>
@@ -692,6 +706,7 @@
 
 <style>
   .equipes {
+    --colunas: minmax(170px, 1fr) minmax(190px, 1.1fr) minmax(150px, 1fr) minmax(140px, 0.9fr) minmax(160px, 1.1fr) 18px;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -906,9 +921,9 @@
   .linha {
     display: grid;
     flex: 1;
-    grid-template-columns: minmax(200px, 1fr) minmax(170px, 1fr) minmax(170px, 1fr) minmax(200px, 1.3fr) 18px;
+    grid-template-columns: var(--colunas);
     align-items: center;
-    gap: 2px 20px;
+    gap: 2px 18px;
     min-width: 0;
     min-height: 54px;
     padding: 8px 14px 8px 0;
@@ -935,10 +950,35 @@
     letter-spacing: -0.01em;
   }
 
-  .antigo {
-    flex-basis: 100%;
+  .gpm {
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .gpm-rotulo {
+    display: none;
     color: var(--tinta-suave);
-    font-size: 0.86rem;
+  }
+
+  /* Os mesmos recuos da linha: caixa de seleção à esquerda e, na lista das sem tipo, o botão da sugestão à direita */
+  .titulos {
+    display: grid;
+    grid-template-columns: var(--colunas);
+    gap: 2px 18px;
+    padding: 9px 14px 9px 20px;
+    background: var(--superficie);
+    border-top: 1px solid var(--borda);
+    color: var(--tinta-suave);
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .titulos.com-caixa {
+    padding-left: 62px;
+  }
+
+  .titulos.com-sugestao {
+    padding-right: 264px;
   }
 
   .tipo {
@@ -1019,13 +1059,21 @@
     min-height: 44px;
   }
 
-  @media (max-width: 1100px) {
+  @media (max-width: 1320px) {
+    .titulos {
+      display: none;
+    }
+
+    .gpm-rotulo {
+      display: inline;
+    }
+
     .linha {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px;
     }
 
     .seta {
-      grid-row: 1 / 3;
+      grid-row: 1 / 4;
       grid-column: 3;
     }
   }
@@ -1114,10 +1162,11 @@
     }
 
     .seta {
-      grid-row: 1 / 5;
+      grid-row: 1 / 6;
       grid-column: 2;
     }
 
+    .gpm,
     .onde,
     .responde {
       font-size: 0.92rem;

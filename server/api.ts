@@ -144,7 +144,7 @@ const COLUNAS_EQUIPE_BASE =
 // Depois de uma falha a coluna só é tentada de novo após alguns segundos, para a migração passar a valer sem reiniciar.
 const ESPERA_SEM_COLUNA_ANTIGO_MS = 30_000;
 const MENSAGEM_SEM_PREFIXO_ANTIGO =
-  "O prefixo antigo ainda não está ativo no banco. Rode a migração 20261223120000_equipes_prefixo_antigo.sql no Supabase.";
+  "A Equipe GPM (prefixo antigo) ainda não está ativo no banco. Rode a migração 20261223120000_equipes_prefixo_antigo.sql no Supabase.";
 let semColunaAntigoAte = 0;
 const usarColunaAntigo = () => Date.now() >= semColunaAntigoAte;
 const colunasEquipe = (comAntigo: boolean) => (comAntigo ? `${COLUNAS_EQUIPE_BASE}, prefixo_antigo` : COLUNAS_EQUIPE_BASE);
@@ -228,7 +228,7 @@ function validarDadosEquipe(corpo: Record<string, unknown>) {
   // O grupo só entra nos dados quando veio no corpo: uma planilha sem a coluna Grupo não apaga o grupo das equipes.
   const grupo = corpo.grupo === undefined ? {} : { grupo: validarGrupo(corpo.grupo) };
   // O mesmo vale para o prefixo antigo.
-  const antigo = corpo.prefixoAntigo === undefined ? {} : { prefixo_antigo: textoOpcional(corpo.prefixoAntigo, "Prefixo antigo", 60) };
+  const antigo = corpo.prefixoAntigo === undefined ? {} : { prefixo_antigo: textoOpcional(corpo.prefixoAntigo, "Equipe GPM", 60) };
   return {
     nome: textoOpcional(corpo.nome, "Nome", 120),
     responsavel: textoOpcional(corpo.responsavel, "Responsável", 120),
@@ -260,8 +260,8 @@ const tipoIdPorNome = new Map(TIPOS.map((tipo) => [normalizarTexto(tipo.nome), t
 
 // Colunas da planilha, na ordem em que aparecem. O mesmo texto é usado para ler de volta na importação.
 const COLUNAS_PLANILHA = [
-  "Prefixo",
-  "Prefixo antigo",
+  "Equipe Campo",
+  "Equipe GPM",
   "Nome",
   "Responsável",
   "Supervisor",
@@ -276,8 +276,8 @@ const COLUNAS_PLANILHA = [
 
 function equipeParaLinha(equipe: Equipe): Record<(typeof COLUNAS_PLANILHA)[number], string> {
   return {
-    Prefixo: equipe.prefixo,
-    "Prefixo antigo": equipe.prefixoAntigo ?? "",
+    "Equipe Campo": equipe.prefixo,
+    "Equipe GPM": equipe.prefixoAntigo ?? "",
     Nome: equipe.nome ?? "",
     Responsável: equipe.responsavel ?? "",
     Supervisor: equipe.supervisor ?? "",
@@ -312,10 +312,13 @@ async function exportarEquipes(): Promise<Response> {
 
 // Lê os cabeçalhos da planilha sem exigir grafia exata: sem acento, sem maiúsculas, com variações aceitas.
 const CABECALHOS_ACEITOS: Record<string, string> = {
-  prefixo: "Prefixo",
-  "prefixo novo": "Prefixo",
-  "prefixo antigo": "Prefixo antigo",
-  "prefixos antigos": "Prefixo antigo",
+  "equipe campo": "Equipe Campo",
+  "equipe gpm": "Equipe GPM",
+  // Nomes das planilhas de antes.
+  prefixo: "Equipe Campo",
+  "prefixo novo": "Equipe Campo",
+  "prefixo antigo": "Equipe GPM",
+  "prefixos antigos": "Equipe GPM",
   nome: "Nome",
   responsavel: "Responsável",
   supervisor: "Supervisor",
@@ -392,8 +395,8 @@ async function importarEquipes(req: Request): Promise<Response> {
   const tiposAtuais = new Map(existentes.map((linha) => [linha.prefixo, linha.tipo_id]));
 
   // Sem a coluna do prefixo é a planilha errada: um aviso só, em vez de um erro por linha.
-  if (!linhasBrutas.some((linha) => linhaDaPlanilha(linha).Prefixo)) {
-    throw new ErroValidacao("A planilha precisa ter a coluna Prefixo (ou Prefixo novo).");
+  if (!linhasBrutas.some((linha) => linhaDaPlanilha(linha)["Equipe Campo"])) {
+    throw new ErroValidacao("A planilha precisa ter a coluna Equipe Campo (ou Prefixo).");
   }
 
   const erros: string[] = [];
@@ -404,7 +407,7 @@ async function importarEquipes(req: Request): Promise<Response> {
     const numeroLinha = indice + 2; // a linha 1 é o cabeçalho
     const linha = linhaDaPlanilha(bruta);
 
-    const prefixo = (linha.Prefixo ?? "").toUpperCase();
+    const prefixo = (linha["Equipe Campo"] ?? "").toUpperCase();
     if (!prefixo) {
       erros.push(`Linha ${numeroLinha}: prefixo em branco.`);
       return;
@@ -451,7 +454,7 @@ async function importarEquipes(req: Request): Promise<Response> {
         // Sem a coluna Grupo na planilha, o grupo das equipes não muda.
         grupo: linha.Grupo,
         // Nem o prefixo antigo.
-        prefixoAntigo: linha["Prefixo antigo"],
+        prefixoAntigo: linha["Equipe GPM"],
         status,
         tipoId,
       });

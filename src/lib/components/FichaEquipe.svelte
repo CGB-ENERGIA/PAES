@@ -103,7 +103,7 @@
     <SeloGrupo grupo={equipe.grupo} />
     {#if equipe.status === "inativo"}<span class="chip">Inativa</span>{/if}
     <span>{equipe.base ? `Base ${equipe.base}` : "Sem base"}</span>
-    {#if equipe.prefixoAntigo}<span>Antes {equipe.prefixoAntigo}</span>{/if}
+    {#if equipe.prefixoAntigo}<span>GPM: {equipe.prefixoAntigo}</span>{/if}
   {/if}
 {/snippet}
 
@@ -128,7 +128,7 @@
   {#if editavel}
     {#if !equipe}
       <label class="campo">
-        <span>Prefixo</span>
+        <span>Equipe Campo (prefixo)</span>
         <input class="prefixo" bind:value={form.prefixo} maxlength="20" placeholder="MA-BCB-C001M" autocapitalize="characters" autocomplete="off" />
       </label>
     {/if}
@@ -190,7 +190,7 @@
     </section>
 
     <label class="campo">
-      <span>Prefixo antigo</span>
+      <span>Equipe GPM</span>
       <input class="prefixo" bind:value={form.prefixoAntigo} maxlength="60" placeholder="BCB005/CORTE E RELIGAÇÃO" autocomplete="off" />
     </label>
 
@@ -223,6 +223,10 @@
     {/if}
   {:else if equipe}
     <dl>
+      <div>
+        <dt>Equipe GPM</dt>
+        <dd>{equipe.prefixoAntigo ?? "Não informada"}</dd>
+      </div>
       <div>
         <dt>Tipo de equipe</dt>
         <dd>{equipe.tipoId ? nomeTipo(equipe.tipoId) : "Sem tipo"}</dd>
