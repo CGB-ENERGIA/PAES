@@ -37,7 +37,10 @@ const MENSAGEM_SEM_PRIORIDADE =
   "A prioridade dos materiais ainda não está ativa no banco. Rode a migração 20261223100000_material_prioridade.sql no Supabase.";
 
 // Os mesmos que a migração marca: enquanto ela não rodou, estes já aparecem como prioridade, só que sem edição.
-const PRIORIDADE_INICIAL = new Set([35, 166]);
+const PRIORIDADE_INICIAL = new Set([
+  13, 17, 35, 46, 51, 78, 79, 80, 81, 82, 94, 97, 108, 109, 118, 119, 120, 150, 151, 154, 166, 167, 168, 175, 176, 177, 178,
+  179, 194, 210, 216, 220, 222, 224, 230, 231,
+]);
 
 interface LinhaItem {
   id: number;

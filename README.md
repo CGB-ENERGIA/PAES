@@ -146,7 +146,7 @@ Materiais de altíssima importância para a segurança (luva classe 0, bota diel
 - **Dashboard e Controle**: uma faixa no topo diz quantas são, em quantas equipes e de quais materiais. Equipes e materiais com prioridade em aberto vêm antes dos outros, em qualquer ordem escolhida.
 - **Na equipe** (Controle e Blitzes): elas ficam num bloco próprio, antes de todos. O Controle também tem o filtro **Prioridade**, e a planilha exportada, a coluna Prioridade.
 - Quem pede "menos movimento" no sistema vê o alerta parado, com a mesma cor.
-- Precisa da migração `supabase/migrations/20261223100000_material_prioridade.sql`. Ela já marca a Bota Dielétrica e a Luva De Borracha Classe 0. Enquanto não roda, essas duas já aparecem em alerta, mas não dá para marcar outras.
+- Precisa da migração `supabase/migrations/20261223100000_material_prioridade.sql`. Ela já marca os itens da planilha "ITENS CRITICOS DE TROCA". Enquanto não roda, eles já aparecem em alerta, mas não dá para marcar nem desmarcar.
 
 ## Controle de pendências
 
