@@ -22,6 +22,7 @@ import type {
   FotoBlitz,
   Item,
   ItemBlitz,
+  ItemVerificado,
   ItemCatalogo,
   MaterialEmFalta,
   NovaBlitz,
@@ -1444,6 +1445,44 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>, origem: string): Promis
   return resposta({ id, aviso: await montarAviso(blitz, catalogo, origem) }, 201);
 }
 
+// A lista completa de uma blitz, na ordem do checklist. A listagem da aba Blitzes só traz o que não estava OK.
+async function listarItensDaBlitz(id: number): Promise<ItemVerificado[]> {
+  const [catalogo, blitz, itens, pessoas] = await Promise.all([
+    obterCatalogo(),
+    db.from("blitzes").select("colaboradores").eq("id", id).maybeSingle(),
+    lerTodas<{ item_id: number; status: StatusItem; quantidade_exigida: number }>((de, ate) =>
+      db.from("blitz_itens").select("item_id, status, quantidade_exigida").eq("blitz_id", id).order("item_id").range(de, ate),
+    ),
+    lerTodas<{ item_id: number; status: SituacaoEpi; colaborador: string }>((de, ate) =>
+      db.from("blitz_epi_pessoas").select("item_id, status, colaborador").eq("blitz_id", id).order("id").range(de, ate),
+    ),
+  ]);
+  if (blitz.error) throw blitz.error;
+  if (itens.error) throw itens.error;
+  if (pessoas.error) throw pessoas.error;
+  if (!blitz.data) throw new ErroValidacao("Blitz não encontrada.", 404);
+
+  // O EPI por colaborador grava o exigido da equipe toda.
+  const quantos = Math.max(1, Array.isArray(blitz.data.colaboradores) ? blitz.data.colaboradores.length : 1);
+  const porItem = new Map<number, { status: SituacaoEpi; colaborador: string }[]>();
+  for (const { item_id, ...pessoa } of pessoas.data) porItem.set(item_id, [...(porItem.get(item_id) ?? []), pessoa]);
+  const posicao = new Map(catalogo.itens.map((item, indice) => [item.id, indice]));
+
+  return itens.data
+    .sort((a, b) => (posicao.get(a.item_id) ?? Infinity) - (posicao.get(b.item_id) ?? Infinity) || a.item_id - b.item_id)
+    .flatMap((item): ItemVerificado[] => {
+      const comum = { itemId: item.item_id, descricao: catalogo.porId.get(item.item_id)?.descricao ?? `Item ${item.item_id}` };
+      const deCada = porItem.get(item.item_id);
+      if (!deCada) return [{ ...comum, exigida: item.quantidade_exigida, status: item.status, colaborador: null }];
+      return deCada.map(({ status, colaborador }) => ({
+        ...comum,
+        exigida: Math.round(item.quantidade_exigida / quantos),
+        status: status === "troca" ? "nao_ok" : status,
+        colaborador,
+      }));
+    });
+}
+
 async function removerBlitz(id: number): Promise<Response> {
   const { data, error } = await db.from("blitzes").delete().eq("id", id).select("id");
   if (error) throw error;
@@ -2352,6 +2391,9 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
 
   const matchBlitz = caminho.match(/^\/api\/blitz\/(\d+)$/);
   if (matchBlitz && metodo === "DELETE") return removerBlitz(Number(matchBlitz[1]));
+
+  const matchItensDaBlitz = caminho.match(/^\/api\/blitz\/(\d+)\/itens$/);
+  if (matchItensDaBlitz && metodo === "GET") return resposta(await listarItensDaBlitz(Number(matchItensDaBlitz[1])));
 
   if (metodo === "GET" && caminho === "/api/pendencias") return resposta(await listarPendencias(lerFiltroPendencias(url)));
   if (metodo === "GET" && caminho === "/api/pendencias/prioridade") return resposta(alertaDePrioridade(await carregarPendencias()));

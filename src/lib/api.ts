@@ -10,6 +10,7 @@ import type {
   ListaPendencias,
   DadosItem,
   ItemCatalogo,
+  ItemVerificado,
   MateriaisCatalogo,
   UsuarioGerenciado,
   Colaborador,
@@ -156,6 +157,8 @@ export const api = {
   // mes nulo = todos os meses.
   // Um mês (AAAA-MM) ou "todos".
   blitzes: (mes: string) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes}`),
+  // Tudo o que a blitz verificou, inclusive o que estava OK.
+  itensDaBlitz: (id: number) => requisitar<ItemVerificado[]>(`/api/blitz/${id}/itens`),
   removerBlitz: (id: number) => requisitar<void>(`/api/blitz/${id}`, { method: "DELETE" }),
 
   pendenciasDePrioridade: () => requisitar<AlertaPrioridade>("/api/pendencias/prioridade"),

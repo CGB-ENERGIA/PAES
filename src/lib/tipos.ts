@@ -174,6 +174,15 @@ export interface NovaBlitz {
   fotos?: string[];
 }
 
+// Tudo o que uma blitz verificou, inclusive o que estava OK. O que é de um colaborador vem com o nome dele.
+export interface ItemVerificado {
+  itemId: number;
+  descricao: string;
+  exigida: number;
+  status: StatusItem;
+  colaborador: string | null;
+}
+
 // Mensagem pronta para o responsável da equipe, quando a blitz tem Troca ou Faltante. O app de campo abre o WhatsApp com ela.
 export interface AvisoBlitz {
   // Nulo: a equipe não tem responsável no cadastro.

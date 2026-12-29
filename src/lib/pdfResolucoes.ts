@@ -1,9 +1,9 @@
 import { achadosDaBlitz, type Achado } from "./achados";
 import { blitzDoEncarregado } from "./compartilhado";
 import { diaEmBrasilia, formatarData } from "./format";
-import { FIM, Folha, MARGEM, TONS, UTIL, parteDoNome, type GrupoDaTabela, type ItemDaFolha } from "./pdfBase";
+import { FIM, Folha, SUAVE, TINTA, MARGEM, TONS, UTIL, parteDoNome, type CelulaDaLista, type GrupoDaTabela, type ItemDaFolha } from "./pdfBase";
 import { comoFoiResolvido, diasAteResolver, diasEntre, etiquetaDaSituacao, hojeEmBrasilia, lerFoto, plural, situacaoEm, textoDoPrazo } from "./pdfPainel";
-import type { BlitzResumo } from "./tipos";
+import type { BlitzResumo, ItemVerificado } from "./tipos";
 
 // Relatórios da aba Blitzes, com o que foi resolvido em destaque: de uma blitz (com as fotos) ou das que estão na tela.
 
@@ -24,7 +24,62 @@ const separar = (achados: Achado[]) => ({
 
 // ---------- Uma blitz ----------
 
-export async function gerarPdfDaBlitz(blitz: BlitzResumo, nomeTipo: string): Promise<File> {
+// Todos os materiais verificados: como cada um estava na inspeção e como está agora. Um bloco para os itens da equipe e um
+// para cada colaborador, quando há mais de um.
+function listaCompleta(folha: Folha, blitz: BlitzResumo, itens: ItemVerificado[]) {
+  const achados = new Map(achadosDaBlitz(blitz).map((achado) => [achado.chave, achado]));
+  const comControle = blitz.pendencias !== undefined;
+  const discreto = (texto: string): CelulaDaLista => ({ texto, cor: SUAVE, leve: true });
+  const nome = (texto: string): CelulaDaLista => ({ texto, cor: TINTA, leve: true });
+
+  const contas = { ok: 0, resolvidos: 0, pendentes: 0 };
+  const linhaDe = (item: ItemVerificado): CelulaDaLista[] => {
+    const base = [nome(item.descricao), String(item.exigida)];
+    if (item.status === "ok") {
+      contas.ok++;
+      return [...base, discreto("OK"), ...(comControle ? [discreto("OK")] : [])];
+    }
+    const achado = achados.get(item.colaborador === null ? String(item.itemId) : `${item.itemId}:${item.colaborador}`);
+    const troca = item.status === "nao_ok";
+    const quantas = achado && achado.quantidade > 1 ? ` ×${achado.quantidade}` : "";
+    const naInspecao = { texto: `${troca ? "Troca" : "Faltante"}${quantas}`, cor: troca ? TONS.atencao.texto : TONS.falta.texto };
+    if (achado?.resolvidaEm) contas.resolvidos++;
+    else contas.pendentes++;
+    if (!comControle) return [...base, naInspecao];
+    if (achado?.resolvidaEm) return [...base, naInspecao, { texto: `Resolvido em ${formatarData(diaEmBrasilia(achado.resolvidaEm))}`, cor: TONS.ok.texto }];
+    return [...base, naInspecao, { texto: achado?.repetidaEm ? "Visto de novo" : "Em aberto", cor: TONS.atencao.texto }];
+  };
+
+  const blocos = new Map<string, CelulaDaLista[][]>();
+  for (const item of itens) {
+    const dono = item.colaborador ?? "";
+    blocos.set(dono, [...(blocos.get(dono) ?? []), linhaDe(item)]);
+  }
+  const naoSeAplica = blitz.naoSeAplica.map((item) => [nome(item.descricao), "", discreto("N/A"), ...(comControle ? [discreto("Não se aplica")] : [])]);
+
+  folha.titulo("Lista completa dos materiais", 40);
+  const partes = [
+    `${contas.ok} ${contas.ok === 1 ? "já estava" : "já estavam"} OK`,
+    ...(contas.resolvidos > 0 ? [`${contas.resolvidos} ${contas.resolvidos === 1 ? "estava pendente e foi resolvido" : "estavam pendentes e foram resolvidos"}`] : []),
+    ...(contas.pendentes > 0 ? [`${contas.pendentes} ${contas.pendentes === 1 ? "continua" : "continuam"} em aberto`] : []),
+    ...(naoSeAplica.length > 0 ? [`${naoSeAplica.length} N/A`] : []),
+  ];
+  folha.frase(`${partes.join(", ")}.`);
+
+  const colunas = [
+    { titulo: "Material", largura: comControle ? 95 : 139 },
+    { titulo: "Exigidos", largura: 17, direita: true },
+    { titulo: "Na inspeção", largura: 24 },
+    ...(comControle ? [{ titulo: "Agora", largura: 44 }] : []),
+  ];
+  const nomeDoBloco = (dono: string) => (dono === "" ? "Materiais da equipe" : blocos.size > 1 ? `EPI de ${dono}` : "Materiais do colaborador");
+  for (const [dono, linhas] of [...blocos].sort(([a], [b]) => Number(a !== "") - Number(b !== "") || a.localeCompare(b))) {
+    folha.lista(nomeDoBloco(dono), TONS.neutro, colunas, linhas);
+  }
+  folha.lista("Não se aplica", TONS.neutro, colunas, naoSeAplica);
+}
+
+export async function gerarPdfDaBlitz(blitz: BlitzResumo, itens: ItemVerificado[], nomeTipo: string): Promise<File> {
   const tipo = blitz.escopo === "todos" ? "EPI e EPC" : blitz.escopo.toUpperCase();
   const data = formatarData(blitz.data);
   const { resolvidos, repetidos, abertos } = separar(achadosDaBlitz(blitz));
@@ -84,6 +139,7 @@ export async function gerarPdfDaBlitz(blitz: BlitzResumo, nomeTipo: string): Pro
   }
 
   await folha.fotosDaInspecao(fotosDaInspecao);
+  if (itens.length > 0) listaCompleta(folha, blitz, itens);
   const pessoa = blitz.escopo === "epi" && blitz.colaboradores.length === 1 ? `-${parteDoNome(blitz.colaboradores[0])}` : "";
   return folha.fechar(
     `Inspeção de ${tipo}, ${blitz.prefixo}, ${data}. ${situacaoEm()}`,

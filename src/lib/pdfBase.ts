@@ -81,7 +81,8 @@ export interface ColunaDaLista {
   direita?: boolean;
 }
 
-export type CelulaDaLista = string | { texto: string; cor: Cor };
+// `leve` tira o negrito que a cor traz.
+export type CelulaDaLista = string | { texto: string; cor: Cor; leve?: boolean };
 
 interface FotoPronta {
   bytes: Uint8Array;
@@ -420,8 +421,8 @@ export class Folha {
     cabecalho(false);
     linhas.forEach((linha, posicao) => {
       const celulas = linha.map((celula, i) => {
-        const { texto, cor } = typeof celula === "string" ? { texto: celula, cor: undefined } : celula;
-        const forte = cor !== undefined || i === 0;
+        const { texto, cor, leve } = typeof celula === "string" ? { texto: celula, cor: undefined, leve: false } : celula;
+        const forte = !leve && (cor !== undefined || i === 0);
         this.fonte(9, cor ?? TINTA, forte ? "bold" : "normal");
         return { linhas: this.quebrar(texto, colunas[i].largura - 5), cor: cor ?? TINTA, forte };
       });

@@ -350,7 +350,7 @@
     gerando = null;
   }
 
-  const pdfDaBlitz = (blitz: BlitzResumo) => pedirPdf("blitz", (pdf) => pdf.gerarPdfDaBlitz(blitz, nomeTipo(blitz.tipoId)));
+  const pdfDaBlitz = (blitz: BlitzResumo) => pedirPdf("blitz", async (pdf) => pdf.gerarPdfDaBlitz(blitz, await api.itensDaBlitz(blitz.id), nomeTipo(blitz.tipoId)));
 
   // O relatório leva exatamente as blitzes que estão na lista, e diz quais filtros valiam.
   function pdfDoPeriodo() {
