@@ -11,6 +11,11 @@ export function formatarData(iso: string): string {
   return `${dia}/${mes}/${ano}`;
 }
 
+// O dia (AAAA-MM-DD) de um momento no horário de Brasília. O banco guarda em UTC.
+export function diaEmBrasilia(momento: string): string {
+  return new Date(momento).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+}
+
 export function formatarMes(mes: string): string {
   return new Date(`${mes}-01T00:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
 }

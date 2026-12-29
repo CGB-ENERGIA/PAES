@@ -3,8 +3,9 @@
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
   import { ROTULO_ESCOPO, blitzDoEncarregado } from "../compartilhado";
-  import type { AlvoControle, BlitzResumo, EscopoBlitz, FotoBlitz, Grupo, Materiais, SituacaoAtual } from "../tipos";
-  import { TODAS_AS_DATAS, dataHoje, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
+  import { achadosDaBlitz, type Achado } from "../achados";
+  import type { AlvoControle, BlitzResumo, EscopoBlitz, Materiais, SituacaoAtual } from "../tipos";
+  import { TODAS_AS_DATAS, dataHoje, diaEmBrasilia, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { mostrarAviso } from "../avisos.svelte";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
@@ -144,9 +145,7 @@
     return texto.charAt(0).toUpperCase() + texto.slice(1);
   }
 
-  // Dia da resolução no horário de Brasília (o banco guarda em UTC).
-  const diaDaResolucao = (momento: string) =>
-    formatarData(new Date(momento).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
+  const diaDaResolucao = (momento: string) => formatarData(diaEmBrasilia(momento));
 
   // O EPI é registrado por colaborador: o nome dele diz mais que "Só EPI".
   function oQueVerificou(blitz: BlitzResumo): string {
@@ -298,23 +297,6 @@
     window.scrollTo(0, rolagemDaLista);
   }
 
-  // Cada coisa encontrada, por pessoa (EPI) ou da equipe, do jeito que o Controle conta.
-  interface Achado extends SituacaoAtual {
-    chave: string;
-    descricao: string;
-    grupo: Grupo;
-    status: "troca" | "faltante";
-    quantidade: number;
-    // Só em item da equipe que exige mais de uma unidade.
-    exigida?: number;
-    observacao?: string;
-    foto?: FotoBlitz;
-    // Material de prioridade que continua em aberto: vem primeiro, em alerta.
-    urgente: boolean;
-    // De quem é, para o bloco da prioridade, que junta todos.
-    dono: string;
-  }
-
   const emAberto = (situacao: SituacaoAtual) => !situacao.resolvidaEm;
   // Sem a situação de agora (controle fora do banco) não dá para saber se ainda falta: sem alerta.
   const temUrgente = (blitz: BlitzResumo) =>
@@ -325,34 +307,10 @@
 
   const blocos = $derived.by(() => {
     const mapa = new Map<string, Achado[]>();
-    const incluir = (dono: string, dados: Omit<Achado, "urgente" | "dono">, prioridade: boolean) => {
-      const urgente = prioridade && aberta?.pendencias !== undefined && emAberto(dados);
-      const bloco = urgente ? PRIORIDADE : dono;
-      mapa.set(bloco, [...(mapa.get(bloco) ?? []), { ...dados, urgente, dono }]);
-    };
-    for (const item of aberta?.itensNaoConformes ?? []) {
-      const { itemId, descricao, grupo } = item;
-      if (item.pessoas && item.pessoas.length > 0) {
-        for (const pessoa of item.pessoas) {
-          const { colaborador, quantidade = 1, ...resto } = pessoa;
-          incluir(colaborador, { ...resto, chave: `${itemId}:${colaborador}`, descricao, grupo, quantidade, observacao: item.observacao }, item.prioridade);
-        }
-      } else {
-        const faltante = item.status === "faltante";
-        incluir("", {
-          chave: String(itemId),
-          descricao,
-          grupo,
-          status: faltante ? "faltante" : "troca",
-          quantidade: Math.max(1, faltante ? item.exigida - item.encontrada : item.naoConforme),
-          exigida: item.exigida > 1 ? item.exigida : undefined,
-          observacao: item.observacao,
-          foto: item.foto,
-          resolvidaEm: item.resolvidaEm,
-          resolvidaPor: item.resolvidaPor,
-          repetidaEm: item.repetidaEm,
-        }, item.prioridade);
-      }
+    // Prioridade em aberto vai para um bloco só dela, que junta todos os donos.
+    for (const achado of aberta ? achadosDaBlitz(aberta) : []) {
+      const bloco = achado.urgente ? PRIORIDADE : achado.dono;
+      mapa.set(bloco, [...(mapa.get(bloco) ?? []), achado]);
     }
     const espera = (achado: Achado) => Number(Boolean(achado.resolvidaEm || achado.repetidaEm));
     return [...mapa]
@@ -378,6 +336,47 @@
     }
     return lista;
   });
+
+  // ---- PDF ----
+
+  let gerando = $state<"blitz" | "periodo" | null>(null);
+
+  // O gerador só é baixado quando alguém pede um PDF.
+  async function baixarPdf(qual: "blitz" | "periodo", gerar: (pdf: typeof import("../pdfResolucoes")) => Promise<File>) {
+    if (gerando) return;
+    gerando = qual;
+    try {
+      const arquivo = await gerar(await import("../pdfResolucoes"));
+      const url = URL.createObjectURL(arquivo);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = arquivo.name;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      mostrarAviso("ok", "PDF baixado.");
+    } catch (falha) {
+      console.error(falha);
+      mostrarAviso("erro", "Não foi possível gerar o PDF. Atualize a página e tente de novo.");
+    } finally {
+      gerando = null;
+    }
+  }
+
+  const pdfDaBlitz = (blitz: BlitzResumo) => baixarPdf("blitz", (pdf) => pdf.gerarPdfDaBlitz(blitz, nomeTipo(blitz.tipoId)));
+
+  // O relatório leva exatamente as blitzes que estão na lista, e diz quais filtros valiam.
+  function pdfDoPeriodo() {
+    const mes = formatarMes(periodo === TODAS_AS_DATAS ? mesHoje() : periodo);
+    const nome = dia ? formatarData(dia) : todasAsDatas ? "Todas as datas" : mes.charAt(0).toUpperCase() + mes.slice(1);
+    const usados = [
+      mostrar === "todas" ? "" : (situacoes.find((s) => s.valor === mostrar)?.rotulo ?? ""),
+      processo,
+      ESCOPOS.find((e) => e.valor === escopo)?.rotulo ?? "",
+      inspetor ? `inspetor ${inspetores.find((i) => i.chave === inspetor)?.nome ?? ""}` : "",
+      busca.trim() ? `busca "${busca.trim()}"` : "",
+    ].filter(Boolean);
+    return baixarPdf("periodo", (pdf) => pdf.gerarPdfDoPeriodo(visiveis, nome, usados));
+  }
 
   let fotoAberta = $state<number | null>(null);
 
@@ -471,6 +470,11 @@
         {/if}
       </div>
       <div class="acoes-pagina">
+        {#if visiveis.length > 0}
+          <button type="button" class="botao-secundario" disabled={gerando !== null} onclick={pdfDoPeriodo}>
+            {gerando === "periodo" ? "Gerando..." : "Relatório em PDF"}
+          </button>
+        {/if}
         <a class="botao-secundario" href="/campo/" target="_blank" rel="noopener">Abrir app de campo</a>
         <SeletorPeriodo bind:periodo />
       </div>
@@ -636,9 +640,14 @@
                 </h3>
                 <p>{nomeDoDia(b.data)}{b.inspetor ? `, inspeção de ${b.inspetor}` : ""}</p>
               </div>
-              {#if contas && contas.abertas > 0}
-                <button type="button" class="botao" onclick={() => abrirControle({ vista: "equipe", chave: b.prefixo })}>Resolver no Controle</button>
-              {/if}
+              <div class="detalhe-acoes">
+                <button type="button" class="botao-secundario" disabled={gerando !== null} onclick={() => pdfDaBlitz(b)}>
+                  {gerando === "blitz" ? "Gerando..." : "PDF desta blitz"}
+                </button>
+                {#if contas && contas.abertas > 0}
+                  <button type="button" class="botao" onclick={() => abrirControle({ vista: "equipe", chave: b.prefixo })}>Resolver no Controle</button>
+                {/if}
+              </div>
             </header>
 
             {#if b.fotos.length > 0}
@@ -851,11 +860,23 @@
     gap: 10px;
   }
 
-  .acoes-pagina a {
+  .acoes-pagina a,
+  .acoes-pagina > button {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     min-height: 46px;
     text-decoration: none;
+  }
+
+  .detalhe-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .detalhe-acoes button {
+    min-height: 44px;
   }
 
   .filtros,
@@ -1354,8 +1375,12 @@
       padding-inline: 16px;
     }
 
-    .detalhe-topo .botao {
-      width: 100%;
+    .detalhe-acoes {
+      flex: 1 1 100%;
+    }
+
+    .detalhe-acoes button {
+      flex: 1 1 45%;
     }
 
     .fotos {
