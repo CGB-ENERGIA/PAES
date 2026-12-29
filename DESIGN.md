@@ -98,6 +98,8 @@ Cantos de 4px nas etiquetas, 6px nos painéis e campos. Ilhó da etiqueta é uma
 - **Alerta de prioridade** (`.alerta-prioridade` e `SinalPrioridade`): "!" e fundo vermelho claro piscando, 0,7 s para cada lado. É a única coisa que pisca no sistema e só vale para material de prioridade em aberto.
 - **Rótulos de situação**: os mesmos nomes dos botões, em qualquer lugar da tela: OK, Faltante, Não OK.
 - **Planilha de equipes**: exportar e importar na aba Equipes. Importar cria e atualiza por prefixo e nunca remove; erros de linha viram um aviso só.
+- **Conclusão da inspeção** (`TelaEnvio`): tela cheia. A cor do resultado (verde, âmbar ou vermelho) cobre só o topo e desce por trás do título. Avisar no WhatsApp é a única ação em verde; depois de aberta a mensagem, a ação principal passa a ser a próxima inspeção.
+- **PDF do checklist**: sempre claro, com o símbolo oficial, um filete vinho sob o cabeçalho e as etiquetas de situação nas cores do tema claro.
 - **Ícone de tema**: `IconeTema` é o único ícone de tema, usado no cabeçalho e no login.
 
 ## Do's and Don'ts

@@ -10,8 +10,8 @@ function paraJpeg(canvas: HTMLCanvasElement, qualidade: number): Promise<Blob | 
 }
 
 // Redesenha a imagem (uma foto ou o quadro atual da câmera) já no tamanho final.
-export async function jpegReduzido(origem: CanvasImageSource, largura: number, altura: number): Promise<Blob> {
-  const escala = Math.min(1, LADO_MAXIMO / Math.max(largura, altura));
+export async function jpegReduzido(origem: CanvasImageSource, largura: number, altura: number, ladoMaximo = LADO_MAXIMO): Promise<Blob> {
+  const escala = Math.min(1, ladoMaximo / Math.max(largura, altura));
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(largura * escala));
   canvas.height = Math.max(1, Math.round(altura * escala));

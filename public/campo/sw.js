@@ -5,7 +5,7 @@
 // - outros arquivos do próprio app: rede primeiro, com cópia guardada
 // - blitz: sempre pela rede (o envio sem sinal é feito pela fila do próprio app)
 
-const VERSAO = "cem-campo-v9";
+const VERSAO = "cem-campo-v10";
 const CACHE_CASCA = `${VERSAO}-casca`;
 const CACHE_ARQUIVOS = "cem-campo-arquivos";
 const CASCA = [
@@ -36,6 +36,18 @@ async function guardarArquivosDoApp(cache) {
       for (const achado of css.matchAll(/url\((\/assets\/[^)]+\.woff2)\)/g)) arquivos.add(achado[1]);
     } catch {
       // Um estilo que não leu não impede o resto.
+    }
+  }
+
+  // Partes do app que só carregam quando usadas (o gerador de PDF): o endereço delas está dentro do JS. O Set aceita
+  // novos itens durante a volta, então as partes das partes também entram.
+  for (const arquivo of arquivos) {
+    if (!arquivo.endsWith(".js")) continue;
+    try {
+      const js = await (await fetch(arquivo)).text();
+      for (const achado of js.matchAll(/["'`](?:\.\/|\/?assets\/)([\w.-]+\.(?:js|css))["'`]/g)) arquivos.add(`/assets/${achado[1]}`);
+    } catch {
+      // Sem essa parte, ela é guardada na primeira vez que for usada.
     }
   }
 

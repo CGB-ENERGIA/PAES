@@ -189,7 +189,7 @@ export async function obterCatalogo(): Promise<Catalogo> {
 export function catalogoParaCampo(catalogo: Catalogo): MateriaisCampo {
   const itens: ItemCampo[] = catalogo.itens
     .filter((item) => item.ativo)
-    .map(({ id, grupo, descricao, quantidades }) => ({ id, grupo, descricao, quantidades }));
+    .map(({ id, grupo, descricao, quantidades, prioridade }) => ({ id, grupo, descricao, quantidades, prioridade }));
   return { tipos: catalogo.tipos, itens, versao: catalogo.versao };
 }
 

@@ -1,4 +1,4 @@
-import type { Equipe, MateriaisCampo, NovaBlitz } from "../lib/tipos";
+import type { AvisoBlitz, Equipe, MateriaisCampo, NovaBlitz } from "../lib/tipos";
 
 // Equipe como o app de campo recebe: sem os dados de gestão (responsável, supervisor, coordenador, gerência).
 export type EquipeCampo = Pick<Equipe, "prefixo" | "nome" | "base" | "processo" | "status" | "tipoId">;
@@ -43,7 +43,8 @@ export const apiCampo = {
   // Lista de materiais do catálogo: só os itens ativos, sem preço, e a versão que a blitz devolve ao ser enviada.
   materiais: () => pedir<MateriaisCampo>("/api/campo/materiais"),
   registrarBlitz: (blitz: NovaBlitz) =>
-    pedir<{ id: number }>("/api/campo/blitz", { method: "POST", body: JSON.stringify(blitz) }),
+    // O aviso vem pronto quando há Troca ou Faltante.
+    pedir<{ id: number; aviso?: AvisoBlitz | null }>("/api/campo/blitz", { method: "POST", body: JSON.stringify(blitz) }),
   // Foto de evidência (JPEG já reduzido). O id é gerado no celular: reenviar a mesma foto não duplica.
   enviarFoto: (id: string, foto: Blob) =>
     pedir<{ caminho: string }>(`/api/campo/foto?id=${encodeURIComponent(id)}`, { method: "POST", body: foto }, "image/jpeg"),

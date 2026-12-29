@@ -38,7 +38,7 @@ export interface MateriaisCatalogo {
 }
 
 // O que o app de campo precisa de cada item: sem preço nem tempo útil, que são dados de gestão.
-export type ItemCampo = Pick<Item, "id" | "grupo" | "descricao" | "quantidades">;
+export type ItemCampo = Pick<Item, "id" | "grupo" | "descricao" | "quantidades"> & { prioridade?: boolean };
 
 export interface MateriaisCampo {
   tipos: TipoEquipe[];
@@ -172,6 +172,32 @@ export interface NovaBlitz {
   // Sem os dois campos é uma blitz antiga, de antes da exigência.
   inspetor?: string;
   fotos?: string[];
+}
+
+// Mensagem pronta para o responsável da equipe, quando a blitz tem Troca ou Faltante. O app de campo abre o WhatsApp com ela.
+export interface AvisoBlitz {
+  // Nulo: a equipe não tem responsável no cadastro.
+  responsavel: string | null;
+  // Só dígitos, com o 55. Nulo: o inspetor escolhe a conversa no WhatsApp.
+  telefone: string | null;
+  texto: string;
+  // Quantos itens pendentes a mensagem leva.
+  itens: number;
+}
+
+// Responsável por equipes, com o WhatsApp que recebe os avisos.
+export interface Contato {
+  nome: string;
+  telefone: string | null;
+  equipes: number;
+}
+
+export interface ListaContatos {
+  // Falso enquanto a migração dos contatos não rodou.
+  ativo: boolean;
+  contatos: Contato[];
+  // Equipes ativas sem responsável nem supervisor no cadastro.
+  semResponsavel: number;
 }
 
 export interface FotoBlitz {

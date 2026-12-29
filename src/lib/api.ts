@@ -16,6 +16,7 @@ import type {
   ResultadoImportacaoColaboradores,
   ResultadoImportacaoEquipes,
   ImportacaoBaixas,
+  ListaContatos,
 } from "./tipos";
 import { encerrarSessaoLocal, type Usuario } from "./sessao.svelte";
 import { iniciarChamada, terminarChamada } from "./carregamento.svelte";
@@ -145,6 +146,10 @@ export const api = {
   aprovarColaborador: (id: number) =>
     requisitar<void>(`/api/colaboradores/${id}`, { method: "PUT", body: JSON.stringify({ status: "aprovado" }) }),
   recusarColaborador: (id: number) => requisitar<void>(`/api/colaboradores/${id}`, { method: "DELETE" }),
+  // WhatsApp de quem recebe os avisos de pendência das equipes.
+  contatos: () => requisitar<ListaContatos>("/api/contatos"),
+  salvarContato: (nome: string, telefone: string) =>
+    requisitar<{ telefone: string | null }>("/api/contatos", { method: "PUT", body: JSON.stringify({ nome, telefone }) }),
   importarColaboradores: (arquivo: File) =>
     enviarArquivo<ResultadoImportacaoColaboradores>("/api/colaboradores/importar", "arquivo", arquivo),
 

@@ -65,6 +65,9 @@ import {
   type Catalogo,
 } from "./catalogo";
 
+import { montarAviso } from "./aviso";
+import { listarContatos, salvarContato } from "./contatos";
+
 export { ErroValidacao };
 
 const tiposValidos = new Set(TIPOS.map((tipo) => tipo.id));
@@ -1289,7 +1292,25 @@ async function assinarFotos(blitzes: BlitzResumo[]): Promise<BlitzResumo[]> {
   }));
 }
 
-async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
+// Foto pelo link curto que vai na mensagem do WhatsApp. Não pede login, porque quem recebe a abre do celular; o endereço
+// tem o identificador da foto (um uuid), que não dá para adivinhar. O link assinado de cada abertura vale 1 hora.
+async function abrirFoto(id: string): Promise<Response> {
+  const { data } = await db.storage.from(BUCKET_EVIDENCIAS).createSignedUrl(`campo/${id}.jpg`, 3600);
+  if (!data?.signedUrl) throw new ErroValidacao("Foto não encontrada.", 404);
+  return new Response(null, {
+    status: 302,
+    headers: { Location: data.signedUrl, "Cache-Control": "no-store", "X-Robots-Tag": "noindex" },
+  });
+}
+
+// O endereço por onde o celular chegou: é com ele que os links das fotos são montados.
+function origemPublica(req: Request, url: URL): string {
+  const host = req.headers.get("x-forwarded-host") ?? url.host;
+  const protocolo = req.headers.get("x-forwarded-proto")?.split(",")[0].trim() ?? url.protocol.replace(":", "");
+  return `${protocolo}://${host}`;
+}
+
+async function registrarBlitz(corpo: Partial<NovaBlitz>, origem: string): Promise<Response> {
   const catalogo = await obterCatalogo();
   const blitz = validarBlitz(corpo, catalogo);
 
@@ -1420,7 +1441,7 @@ async function registrarBlitz(corpo: Partial<NovaBlitz>): Promise<Response> {
     if (colunaAusente(erroEvidencia)) throw new ErroValidacao(MENSAGEM_SEM_MIGRACAO_FOTOS, 503);
     if (erroEvidencia) throw erroEvidencia;
   }
-  return resposta({ id }, 201);
+  return resposta({ id, aviso: await montarAviso(blitz, catalogo, origem) }, 201);
 }
 
 async function removerBlitz(id: number): Promise<Response> {
@@ -2240,8 +2261,10 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
   }
   if (metodo === "POST" && caminho === "/api/campo/blitz") {
     limitarEnviosCampo(req);
-    return registrarBlitz(await lerJson<Partial<NovaBlitz>>(req));
+    return registrarBlitz(await lerJson<Partial<NovaBlitz>>(req), origemPublica(req, url));
   }
+  const matchFoto = caminho.match(/^\/api\/foto\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jpg$/);
+  if (metodo === "GET" && matchFoto) return abrirFoto(matchFoto[1]);
 
   // Daqui em diante, toda rota exige sessão válida.
   const usuario = await usuarioDaSessao(lerTokenDoCookie(req.headers.get("cookie")));
@@ -2301,6 +2324,11 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
     const id = Number(matchColaborador[1]);
     if (metodo === "PUT") return atualizarColaborador(id, await lerJson(req));
     if (metodo === "DELETE") return removerColaborador(id);
+  }
+
+  if (caminho === "/api/contatos") {
+    if (metodo === "GET") return resposta(await listarContatos());
+    if (metodo === "PUT") return resposta(await salvarContato(await lerJson(req)));
   }
 
   if (metodo === "GET" && caminho === "/api/equipes/exportar") return exportarEquipes();

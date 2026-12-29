@@ -12,6 +12,7 @@
   import { sugerirTipos } from "../sugestaoTipo";
   import Carregando from "./Carregando.svelte";
   import Colaboradores from "./Colaboradores.svelte";
+  import Contatos from "./Contatos.svelte";
   import FichaEquipe from "./FichaEquipe.svelte";
   import SeloGrupo from "./SeloGrupo.svelte";
 
@@ -28,7 +29,7 @@
   const nomesDosTipos = new Map(tipos.map((tipo) => [tipo.id, tipo.nome]));
   const nomeTipo = (id: string) => nomesDosTipos.get(id) ?? id;
 
-  type Pagina = "equipes" | "colaboradores";
+  type Pagina = "equipes" | "colaboradores" | "contatos";
   type Mostrar = "todas" | "sem-tipo" | "inativas";
   type Organizar = "prefixo" | "responsavel" | "base" | "tipo" | "sugestao";
 
@@ -470,6 +471,7 @@
         <button type="button" aria-pressed={pagina === "colaboradores"} onclick={() => (pagina = "colaboradores")}>
           Colaboradores{#if pedidos > 0} <span class="pedidos" aria-label={plural(pedidos, "pedido", "pedidos")}>{inteiro(pedidos)}</span>{/if}
         </button>
+        <button type="button" aria-pressed={pagina === "contatos"} onclick={() => (pagina = "contatos")}>Contatos</button>
       </div>
       {#if pagina === "equipes"}
         <button class="botao-secundario" type="button" onclick={exportar} disabled={exportando}>{exportando ? "Exportando..." : "Exportar planilha"}</button>
@@ -486,6 +488,8 @@
 
   {#if pagina === "colaboradores"}
     <Colaboradores {colaboradores} carregar={carregarColaboradores} />
+  {:else if pagina === "contatos"}
+    <Contatos />
   {:else}
     {#if erro}
       <div class="mensagem mensagem-erro falha" role="alert">

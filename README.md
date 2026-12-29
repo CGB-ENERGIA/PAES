@@ -167,6 +167,17 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 - O Dashboard mostra o total de pendências em aberto, de todos os meses.
 - Precisa da migração `supabase/migrations/20261106100000_pendencias_resolvidas.sql`, rodada no SQL Editor depois das anteriores. Sem ela, a aba mostra um aviso e o Dashboard continua funcionando sem esse indicador.
 
+## Fim da inspeção: envio, aviso no WhatsApp e PDF
+
+Ao registrar, o app de campo abre uma **tela própria** (`src/campo/TelaEnvio.svelte`): primeiro o andamento do envio (cada foto e o registro) e depois o resultado, com a contagem de OK, Troca, Faltante e N/A e a lista do que precisa ser providenciado, com os itens de prioridade na frente.
+
+- **Avisar no WhatsApp**: aparece quando há Troca ou Faltante. Abre a conversa com o **responsável** da equipe (sem ele, o supervisor) e a mensagem pronta: equipe, colaborador, itens, observações, o link da foto de cada Troca e das fotos da inspeção. Quem toca em enviar é o próprio inspetor. A mensagem é montada no servidor (`server/aviso.ts`) e volta na resposta de `POST /api/campo/blitz`.
+- **Telefones**: ficam no banco (tabela `contatos`) e são editados no painel, em **Equipes > Contatos**. Nunca no código, que é público. Sem telefone, o WhatsApp abre a lista de conversas para o inspetor escolher. Precisa da migração `supabase/migrations/20261229100000_contatos.sql`; sem ela, o aviso funciona, só que sem o telefone.
+- **Fotos na mensagem**: `GET /api/foto/<uuid>.jpg` abre a foto **sem login**, para quem recebe a mensagem. O endereço tem o identificador da foto, que não dá para adivinhar, mas quem tiver o link vê a foto. Com muitos itens, a mensagem leva só as fotos da inspeção.
+- **Avisos por enviar**: um aviso que não foi aberto no WhatsApp fica numa lista na tela inicial do app por 7 dias. Numa inspeção feita sem conexão, ele aparece quando a fila consegue enviar.
+- **Gerar PDF** (`src/campo/pdf.ts`, com jsPDF): checklist completo com o símbolo da CGB, as pendências com foto e as fotos da inspeção. É feito no celular e funciona sem conexão. Depois de gerado, dá para compartilhar ou baixar.
+- A tela volta com as fotos se o celular fechar o PAES ao abrir o WhatsApp (vale por 2 horas).
+
 ## Pendências de configuração
 
 - Lista oficial de processos em `src/lib/compartilhado.ts` (`PROCESSOS`): hoje contém GSTC, GOMAN, GERE e ALMOXARIFADO.
@@ -174,7 +185,7 @@ A aba **Controle** lista cada Troca ou Faltante registrado numa blitz, até algu
 
 ## Equipes e colaboradores
 
-A aba **Equipes** tem duas partes: o cadastro das equipes e o dos **Colaboradores** (os nomes sugeridos no app de campo, com os pedidos que esperam aprovação).
+A aba **Equipes** tem três partes: o cadastro das equipes, o dos **Colaboradores** (os nomes sugeridos no app de campo, com os pedidos que esperam aprovação) e os **Contatos** (o WhatsApp de quem recebe os avisos de pendência).
 
 - A lista pode ser organizada por prefixo, responsável, base ou tipo, com busca por prefixo, pessoa ou base e filtros de processo, base, tipo e grupo. Tocar numa equipe abre a **ficha** dela (`FichaEquipe.svelte`).
 - **Sem tipo** aparece em destaque: é o tipo que diz o que a blitz cobra, e sem ele quem está em campo precisa escolher.

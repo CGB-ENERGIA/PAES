@@ -12,9 +12,22 @@
   } from "../lib/compartilhado";
   import { mostrarAviso } from "../lib/avisos.svelte";
   import { fila, type BlitzPendente, type FotoPendente } from "../lib/fila";
+  import {
+    apagarConclusao,
+    guardarAviso,
+    guardarConclusao,
+    lerConclusao,
+    linkWhatsapp,
+    listarAvisos,
+    removerAviso,
+    type AvisoPendente,
+    type Conclusao,
+    type Relatorio,
+  } from "./conclusao";
   import Camera, { temCamera } from "./Camera.svelte";
   import { reduzirFoto } from "./foto";
-  import type { EscopoBlitz, ItemCampo, Materiais, MateriaisCampo, NovaBlitz, NovoItemBlitz, SituacaoEpi } from "../lib/tipos";
+  import TelaEnvio from "./TelaEnvio.svelte";
+  import type { AvisoBlitz, EscopoBlitz, ItemCampo, Materiais, MateriaisCampo, NovaBlitz, NovoItemBlitz, SituacaoEpi } from "../lib/tipos";
   import BuscaEquipe from "../lib/components/BuscaEquipe.svelte";
   import BuscaColaborador from "../lib/components/BuscaColaborador.svelte";
   import Avisos from "../lib/components/Avisos.svelte";
@@ -188,8 +201,98 @@
   const caminhoDaFoto = (id: string) => `campo/${id}.jpg`;
 
   // Envia as fotos antes da blitz. O identificador vem do celular, então reenviar a mesma foto não duplica.
-  async function enviarFotos(lista: FotoPendente[]) {
-    for (const foto of lista) await apiCampo.enviarFoto(foto.id, foto.blob);
+  async function enviarFotos(lista: FotoPendente[], aoEnviar?: (feitas: number) => void) {
+    for (const [posicao, foto] of lista.entries()) {
+      await apiCampo.enviarFoto(foto.id, foto.blob);
+      aoEnviar?.(posicao + 1);
+    }
+  }
+
+  // ---- Tela de envio e conclusão ----
+
+  // Aberta ao registrar: mostra o envio e, no fim, o resultado, o aviso no WhatsApp e o PDF.
+  let relatorio = $state.raw<Relatorio | null>(null);
+  let envio = $state.raw<{ feitas: number; total: number } | null>(null);
+  let conclusao = $state.raw<Conclusao | null>(null);
+  // As fotos da inspeção concluída, que saem do formulário mas ainda servem à tela e ao PDF.
+  let fotosConcluidas = $state.raw<FotoTirada[]>([]);
+  const miniaturas = $derived(
+    Object.fromEntries([...fotosConcluidas, ...fotos, ...Object.values(fotosTroca)].map((foto) => [foto.id, foto.url])),
+  );
+  const lerFotoConcluida = async (id: string) =>
+    fotosConcluidas.find((foto) => foto.id === id)?.blob ?? (await fotosDoRascunho.ler(id));
+
+  // Avisos de pendência que ainda não foram abertos no WhatsApp.
+  let avisosPendentes = $state.raw<AvisoPendente[]>(listarAvisos());
+
+  function definirConclusao(nova: Conclusao) {
+    conclusao = nova;
+    guardarConclusao(nova);
+  }
+
+  // Chega quando a blitz é gravada: na hora ou, sem sinal, quando a fila do celular consegue enviar.
+  function receberAviso(blitz: NovaBlitz, aviso: AvisoBlitz | null) {
+    const id = blitz.idCliente;
+    if (!id) return;
+    if (aviso) {
+      avisosPendentes = guardarAviso({
+        id,
+        prefixo: blitz.prefixo,
+        data: blitz.data,
+        nomes: blitz.colaboradores,
+        criadoEm: Date.now(),
+        aviso,
+      });
+    }
+    if (conclusao?.relatorio.id === id) definirConclusao({ ...conclusao, enviada: true, aviso });
+  }
+
+  function aoAvisar() {
+    if (!conclusao) return;
+    avisosPendentes = removerAviso(conclusao.relatorio.id);
+    definirConclusao({ ...conclusao, avisado: true });
+  }
+
+  function dispensarAviso(item: AvisoPendente) {
+    if (!confirm(`Dispensar o aviso da equipe ${item.prefixo}? A pendência continua no Controle.`)) return;
+    avisosPendentes = removerAviso(item.id);
+  }
+
+  function fecharConclusao() {
+    apagarConclusao();
+    fotosConcluidas.forEach(largarFoto);
+    fotosConcluidas = [];
+    conclusao = null;
+    relatorio = null;
+    window.scrollTo({ top: 0 });
+  }
+
+  function montarRelatorio(id: string): Relatorio {
+    return {
+      id,
+      escopo: modo === "epi" ? "epi" : "epc",
+      data,
+      concluidoEm: Date.now(),
+      prefixo: prefixoNormalizado,
+      tipo: nomeTipo(tipoId),
+      processo: processoDaBlitz ?? "",
+      rotuloNomes: modo === "epi" ? "Colaborador" : porEncarregado ? "Encarregado" : "Colaboradores",
+      nomes: nomesDaBlitz,
+      inspetor: inspetorNormalizado,
+      itens: itensDoModo.map((item) => {
+        const escolha = escolhas[item.id];
+        return {
+          descricao: item.descricao,
+          situacao: escolha.situacao,
+          exigida: exigidaDe(item),
+          quantidade: escolha.quantidade,
+          observacao: item.grupo === "EPC" && escolha.situacao !== "ok" && escolha.situacao !== "na" ? escolha.observacao.trim() : "",
+          prioridade: item.prioridade ?? false,
+          ...(escolha.situacao === "nao_ok" && fotosTroca[item.id] ? { foto: fotosTroca[item.id].id } : {}),
+        };
+      }),
+      fotos: fotos.map((foto) => foto.id),
+    };
   }
 
   const prefixoNormalizado = $derived(prefixo.trim().toUpperCase());
@@ -366,16 +469,6 @@
     caixaQuantidade = null;
   }
 
-  // Contagem das situações escolhidas, para a mensagem de sucesso: "12 OK, 2 Troca, 1 Faltante".
-  function resumoDasEscolhas(): string {
-    const contagem = { ok: 0, nao_ok: 0, faltante: 0, na: 0 };
-    for (const item of itensDoModo) {
-      const escolha = escolhas[item.id];
-      if (escolha) contagem[escolha.situacao]++;
-    }
-    return `${contagem.ok} OK, ${contagem.nao_ok} Troca, ${contagem.faltante} Faltante${contagem.na > 0 ? `, ${contagem.na} N/A` : ""}`;
-  }
-
   // Marca como OK só os itens ainda sem resposta, depois de confirmar a quantidade.
   // Os que já têm situação não são alterados. Um desfazer fica disponível até a próxima ação.
   function marcarRestantesOk() {
@@ -460,8 +553,27 @@
     else apagarRascunho();
   });
 
+  const abrirFoto = async (id: string): Promise<FotoTirada | null> => {
+    const blob = await fotosDoRascunho.ler(id);
+    return blob ? { id, blob, url: URL.createObjectURL(blob) } : null;
+  };
+
+  // O celular fechou o PAES com a conclusão aberta (ao ir para o WhatsApp, por exemplo): ela volta, com as fotos.
+  async function recuperarConclusao(guardada: Conclusao) {
+    const idsDasFotos = [...guardada.relatorio.fotos, ...guardada.relatorio.itens.flatMap((item) => (item.foto ? [item.foto] : []))];
+    relatorio = guardada.relatorio;
+    conclusao = guardada;
+    // No EPI a equipe continua para o próximo colaborador.
+    if (guardada.relatorio.escopo === "epi" && modo === null) {
+      modo = "epi";
+      prefixo = guardada.relatorio.prefixo;
+    }
+    fotosConcluidas = (await Promise.all(idsDasFotos.map(abrirFoto))).filter((foto) => foto !== null);
+  }
+
   async function recuperarRascunho() {
     const rascunho = lerRascunho();
+    const guardada = lerConclusao();
     if (rascunho?.modo) {
       modo = rascunho.modo;
       data = rascunho.data;
@@ -475,22 +587,21 @@
       escolhas = rascunho.escolhas;
       envioPendente = rascunho.envio;
 
-      const abrir = async (id: string): Promise<FotoTirada | null> => {
-        const blob = await fotosDoRascunho.ler(id);
-        return blob ? { id, blob, url: URL.createObjectURL(blob) } : null;
-      };
-      fotos = (await Promise.all(rascunho.fotos.map(abrir))).filter((foto) => foto !== null);
+      fotos = (await Promise.all(rascunho.fotos.map(abrirFoto))).filter((foto) => foto !== null);
       const trocas = await Promise.all(
-        Object.entries(rascunho.fotosTroca).map(async ([itemId, id]) => [itemId, await abrir(id)] as const),
+        Object.entries(rascunho.fotosTroca).map(async ([itemId, id]) => [itemId, await abrirFoto(id)] as const),
       );
       fotosTroca = Object.fromEntries(trocas.filter(([, foto]) => foto !== null)) as Record<number, FotoTirada>;
 
       mostrarAviso("info", "Continuamos de onde você parou. Se estava tirando uma foto, tire de novo.", 9000);
       await tick();
       window.scrollTo(0, rascunho.rolagem);
+    } else if (guardada) {
+      await recuperarConclusao(guardada);
     }
+    if (!conclusao) apagarConclusao();
     recuperado = true;
-    await fotosDoRascunho.manterSo([...fotos, ...Object.values(fotosTroca)].map((foto) => foto.id));
+    await fotosDoRascunho.manterSo([...fotos, ...Object.values(fotosTroca), ...fotosConcluidas].map((foto) => foto.id));
   }
 
   // O código que impede blitz repetida. Se o envio anterior parou no meio (o app fechou, por exemplo) e nada mudou desde
@@ -592,8 +703,9 @@
         try {
           // Blitz guardada antes da exigência de fotos não tem nenhuma para enviar.
           await enviarFotos(item.fotos ?? []);
-          await apiCampo.registrarBlitz(item.payload);
+          const { aviso } = await apiCampo.registrarBlitz(item.payload);
           await fila.remover(item.id);
+          receberAviso(item.payload, aviso ?? null);
           enviadas++;
         } catch (falha) {
           if (envioAdiavel(falha)) break;
@@ -664,35 +776,49 @@
     };
     blitz.idCliente = codigoDoEnvio(blitz);
 
+    const relatorioDaBlitz = montarRelatorio(blitz.idCliente);
+    relatorio = relatorioDaBlitz;
+    envio = { feitas: 0, total: fotosParaEnvio.length };
     enviando = true;
+    // Volta ao formulário, com tudo preenchido, para corrigir ou tentar de novo.
+    const desistir = (mensagem: string) => {
+      relatorio = null;
+      envio = null;
+      enviando = false;
+      mostrarAviso("erro", mensagem, 8000);
+    };
+
+    let enviada = true;
+    let aviso: AvisoBlitz | null = null;
     try {
-      await enviarFotos(fotosParaEnvio);
-      await apiCampo.registrarBlitz(blitz);
-      mostrarAviso("ok", `Equipe ${blitz.prefixo} registrada: ${resumoDasEscolhas()}.`);
+      await enviarFotos(fotosParaEnvio, (feitas) => (envio = { feitas, total: fotosParaEnvio.length }));
+      aviso = (await apiCampo.registrarBlitz(blitz)).aviso ?? null;
     } catch (falha) {
       if (!envioAdiavel(falha)) {
-        mostrarAviso("erro", falha instanceof Error ? falha.message : "Não foi possível registrar a blitz.");
-        enviando = false;
+        desistir(falha instanceof Error ? falha.message : "Não foi possível registrar a blitz.");
         return;
       }
       // Sem sinal: guarda no celular com o mesmo identificador, para não duplicar no reenvio.
       try {
-        await fila.guardar({ id: blitz.idCliente!, criadaEm: Date.now(), payload: blitz, fotos: fotosParaEnvio });
-        mostrarAviso(
-          "info",
-          `Sem conexão: a blitz da equipe ${blitz.prefixo} foi guardada e será enviada quando houver sinal.`,
-        );
+        await fila.guardar({ id: blitz.idCliente, criadaEm: Date.now(), payload: blitz, fotos: fotosParaEnvio });
+        enviada = false;
       } catch {
-        mostrarAviso("erro", "Sem conexão, e não foi possível guardar a blitz neste celular.");
-        enviando = false;
+        desistir("Sem conexão, e não foi possível guardar a blitz neste celular.");
         return;
       }
     }
 
+    // As fotos passam para a conclusão antes de o formulário ser limpo, para continuarem valendo na tela e no PDF.
+    const usadas = new Set(fotosParaEnvio.map((foto) => foto.id));
+    fotosConcluidas = [...fotos, ...Object.values(fotosTroca)].filter((foto) => usadas.has(foto.id));
+    fotos = [];
+    fotosTroca = {};
+    definirConclusao({ relatorio: relatorioDaBlitz, enviada, aviso: null, avisado: false });
+    if (enviada) receberAviso(blitz, aviso);
+    envio = null;
     enviando = false;
     limparFormulario();
-    // Volta ao topo: o formulário começa de novo e o encarregado vê a próxima equipe desde o início.
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
     await Promise.all([carregarEquipes(), carregarPendentes()]);
   }
 
@@ -718,8 +844,7 @@
   );
 
   $effect(() => {
-    if (!versaoNova || !formularioVazio || enviando || caixaQuantidade || cameraAberta) return;
-    // Espera o aviso de "blitz registrada" aparecer antes de recarregar.
+    if (!versaoNova || !formularioVazio || enviando || relatorio || caixaQuantidade || cameraAberta) return;
     const espera = setTimeout(() => location.reload(), 5000);
     return () => clearTimeout(espera);
   });
@@ -835,6 +960,42 @@
               <p class="mensagem mensagem-erro">Não enviada: {item.erro}</p>
             {/if}
             <button type="button" class="botao-perigo" onclick={() => descartar(item.id)}>Descartar</button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if avisosPendentes.length > 0}
+    <section class="painel pendentes" aria-label="Avisos por enviar">
+      <div class="cabecalho-painel">
+        <div>
+          <h2>Avisos por enviar ({avisosPendentes.length})</h2>
+          <p>Pendências que o responsável ainda não recebeu no WhatsApp.</p>
+        </div>
+      </div>
+      <ul class="lista-pendentes">
+        {#each avisosPendentes as item (item.id)}
+          <li class="etiqueta pendente">
+            <div class="pendente-topo">
+              <strong class="codigo">{item.prefixo}</strong>
+              <span class="texto-suave">
+                {item.aviso.itens} {item.aviso.itens === 1 ? "item" : "itens"} · {formatarData(item.data)}
+              </span>
+            </div>
+            <p class="texto-suave pendente-detalhe">{item.nomes.join(", ")}</p>
+            <div class="aviso-acoes">
+              <a
+                class="botao"
+                href={linkWhatsapp(item.aviso)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onclick={() => setTimeout(() => (avisosPendentes = removerAviso(item.id)), 400)}
+              >
+                Avisar {item.aviso.responsavel ?? "no WhatsApp"}
+              </a>
+              <button type="button" class="botao-secundario" onclick={() => dispensarAviso(item)}>Dispensar</button>
+            </div>
           </li>
         {/each}
       </ul>
@@ -1267,9 +1428,34 @@
   />
 {/if}
 
+{#if relatorio}
+  <TelaEnvio
+    {relatorio}
+    {envio}
+    {conclusao}
+    {miniaturas}
+    lerFoto={lerFotoConcluida}
+    {aoAvisar}
+    fechar={fecharConclusao}
+  />
+{/if}
+
 <Avisos />
 
 <style>
+  .aviso-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .aviso-acoes > * {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: none;
+  }
+
   /* Evidência: o inspetor (só no EPC) e as fotos, em quadrados; o último quadrado é o botão de tirar mais uma */
   .evidencia p {
     margin: 0;
