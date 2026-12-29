@@ -56,6 +56,15 @@ export const itensPendentes = (itens: ItemRelatorio[]) =>
     .filter((item) => item.situacao === "nao_ok" || item.situacao === "faltante")
     .sort((a, b) => Number(b.prioridade) - Number(a.prioridade));
 
+// O que falta e o que é para trocar, separados. Um grupo vazio não aparece.
+export const gruposPendentes = (itens: ItemRelatorio[]) => {
+  const pendentes = itensPendentes(itens);
+  return [
+    { situacao: "faltante" as const, titulo: "Faltantes", itens: pendentes.filter((item) => item.situacao === "faltante") },
+    { situacao: "nao_ok" as const, titulo: "Trocar", itens: pendentes.filter((item) => item.situacao === "nao_ok") },
+  ].filter((grupo) => grupo.itens.length > 0);
+};
+
 // Sem telefone, o WhatsApp abre a lista de conversas para o inspetor escolher.
 export const linkWhatsapp = (aviso: AvisoBlitz) =>
   `https://wa.me/${aviso.telefone ?? ""}?text=${encodeURIComponent(aviso.texto)}`;

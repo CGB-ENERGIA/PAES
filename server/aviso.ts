@@ -80,8 +80,8 @@ function escreverMensagem(blitz: NovaBlitz, itens: ItemDoAviso[], nome: string |
     ...(criticos > 0
       ? ["", `🚨 *${criticos} ${criticos === 1 ? "item de prioridade" : "itens de prioridade"}*: providenciar com urgência.`]
       : []),
-    ...secao("troca", "Troca"),
-    ...secao("faltante", "Faltante"),
+    ...secao("faltante", "Faltantes"),
+    ...secao("troca", "Trocar"),
     ...(!comFotosDosItens && itens.some((item) => item.foto) ? ["", "As fotos dos itens estão no PAES, em Controle."] : []),
     ...(fotos.length > 0
       ? ["", `📷 *${fotos.length} ${fotos.length === 1 ? "foto" : "fotos"} da inspeção:*`, ...fotos.map((foto) => linkDaFoto(origem, foto))]

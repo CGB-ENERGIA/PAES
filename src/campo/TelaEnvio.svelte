@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from "svelte";
   import { quantidadePendente } from "../lib/compartilhado";
   import { formatarData } from "../lib/format";
-  import { contarSituacoes, itensPendentes, linkWhatsapp, type Conclusao, type Relatorio } from "./conclusao";
+  import { contarSituacoes, gruposPendentes, itensPendentes, linkWhatsapp, type Conclusao, type Relatorio } from "./conclusao";
 
   interface Props {
     relatorio: Relatorio;
@@ -146,25 +146,26 @@
       </ul>
 
       {#if pendentes.length > 0}
-        <ul class="pendencias" aria-label="Itens para providenciar">
-          {#each pendentes as item, posicao (posicao)}
-            <li>
-              <div class="texto">
-                <strong>{item.descricao}</strong>
-                <span class="situacao" data-situacao={item.situacao}>
+        {#each gruposPendentes(relatorio.itens) as grupo (grupo.situacao)}
+          <h3 data-situacao={grupo.situacao}>{grupo.titulo} ({grupo.itens.length})</h3>
+          <ul class="pendencias">
+            {#each grupo.itens as item, posicao (posicao)}
+              <li>
+                <div class="texto">
+                  <strong>{item.descricao}</strong>
                   {#if item.exigida > 1}
-                    {quantidadePendente(item.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)}
-                  {:else}
-                    {item.situacao === "nao_ok" ? "Troca" : "Faltante"}
+                    <span class="quantas">
+                      {quantidadePendente(grupo.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)}
+                    </span>
                   {/if}
-                </span>
-                {#if item.prioridade}<span class="prioridade">Prioridade</span>{/if}
-                {#if item.observacao}<span class="observacao">{item.observacao}</span>{/if}
-              </div>
-              {#if item.foto && miniaturas[item.foto]}<img src={miniaturas[item.foto]} alt={`Foto de ${item.descricao}`} />{/if}
-            </li>
-          {/each}
-        </ul>
+                  {#if item.prioridade}<span class="prioridade">Prioridade</span>{/if}
+                  {#if item.observacao}<span class="observacao">{item.observacao}</span>{/if}
+                </div>
+                {#if item.foto && miniaturas[item.foto]}<img src={miniaturas[item.foto]} alt={`Foto de ${item.descricao}`} />{/if}
+              </li>
+            {/each}
+          </ul>
+        {/each}
       {/if}
     </div>
 
@@ -332,6 +333,7 @@
   header,
   .dados,
   .placar,
+  h3,
   .pendencias {
     padding-inline: max(18px, calc((100vw - 640px) / 2));
   }
@@ -435,8 +437,19 @@
     color: var(--tinta-suave);
   }
 
+  h3 {
+    padding-block: 9px;
+    background: var(--atencao-suave);
+    font-size: 1.2rem;
+    line-height: 1.3;
+  }
+
+  h3[data-situacao="faltante"] {
+    background: var(--falta-suave);
+  }
+
   .pendencias {
-    padding-block: 6px 24px;
+    padding-block: 2px 14px;
   }
 
   .pendencias li {
@@ -466,7 +479,7 @@
     overflow-wrap: anywhere;
   }
 
-  .situacao {
+  .quantas {
     font-weight: 600;
   }
 

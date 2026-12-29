@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import { quantidadePendente } from "../lib/compartilhado";
 import { formatarData } from "../lib/format";
-import { contarSituacoes, itensPendentes, type Relatorio, type SituacaoNoRelatorio } from "./conclusao";
+import { contarSituacoes, gruposPendentes, itensPendentes, type Relatorio, type SituacaoNoRelatorio } from "./conclusao";
 import { jpegReduzido } from "./foto";
 
 // PDF do checklist, com o símbolo da CGB e as cores da marca. É feito no celular: funciona sem conexão. Medidas em mm, A4.
@@ -222,7 +222,7 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
   });
   y += 13;
 
-  // Pendências, cada uma com a foto do item a trocar.
+  // Pendências: primeiro o que falta, depois o que é para trocar, com a foto de cada item.
   if (pendentes.length > 0) {
     const criticos = pendentes.filter((item) => item.prioridade).length;
     titulo(`Itens para providenciar (${pendentes.length})`, 34);
@@ -235,40 +235,65 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
       );
       y += 6;
     }
-    for (const item of pendentes) {
-      const blob = item.foto ? await lerFoto(item.foto) : null;
-      const foto = blob ? await prepararFoto(blob, LADO_FOTO_ITEM) : null;
-      const ladoFoto = 48;
-      // Inteira, sem cortar nem esticar.
-      const escala = foto ? Math.min(ladoFoto / foto.largura, ladoFoto / foto.altura) : 0;
-      const larguraTexto = UTIL - (foto ? ladoFoto + 5 : 0);
-      fonte(10.5, TINTA, "bold");
-      const descricao = doc.splitTextToSize(item.descricao, larguraTexto) as string[];
-      fonte(9, SUAVE);
-      const detalhes = [
-        ...(item.prioridade ? ["Prioridade"] : []),
-        ...(item.exigida > 1 ? [quantidadePendente(item.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)] : []),
-        ...(item.observacao ? (doc.splitTextToSize(`Observação: ${item.observacao}`, larguraTexto) as string[]) : []),
-      ];
-      const alturaTexto = 7 + descricao.length * 4.6 + detalhes.length * 4.2;
-      const altura = Math.max(alturaTexto, foto ? foto.altura * escala : 0) + 5;
-      reservar(altura);
-      linha(y);
-      const topo = y + 2.5;
-      etiqueta(item.situacao, MARGEM, topo);
-      fonte(10.5, TINTA, "bold");
-      doc.text(descricao, MARGEM, topo + 10);
-      let abaixo = topo + 10 + descricao.length * 4.6;
-      for (const detalhe of detalhes) {
-        fonte(9, detalhe === "Prioridade" ? SITUACOES.faltante.texto : SUAVE, detalhe === "Prioridade" ? "bold" : "normal");
-        doc.text(detalhe, MARGEM, abaixo);
-        abaixo += 4.2;
+    for (const { situacao, titulo: nome, itens } of gruposPendentes(relatorio.itens)) {
+      const faixa = (texto: string) => {
+        preencher(MARGEM, y, UTIL, 7.5, SITUACOES[situacao].fundo);
+        fonte(11, SITUACOES[situacao].texto, "bold");
+        doc.text(texto, MARGEM + 3, y + 5.2);
+        y += 7.5;
+      };
+      y += 2;
+      // As trocas têm foto e vão em duas colunas, com a foto à esquerda do texto.
+      const colunas = situacao === "nao_ok" ? 2 : 1;
+      const vao = 6;
+      const larguraCelula = (UTIL - vao * (colunas - 1)) / colunas;
+      for (let inicio = 0; inicio < itens.length; inicio += colunas) {
+        const celulas = [];
+        for (const item of itens.slice(inicio, inicio + colunas)) {
+          const blob = item.foto ? await lerFoto(item.foto) : null;
+          const foto = blob ? await prepararFoto(blob, LADO_FOTO_ITEM) : null;
+          // Inteira, sem cortar nem esticar.
+          const escala = foto ? Math.min(40 / foto.largura, 48 / foto.altura) : 0;
+          const recuo = foto ? foto.largura * escala + 4 : 0;
+          fonte(10.5, TINTA, "bold");
+          const descricao = doc.splitTextToSize(item.descricao, larguraCelula - recuo) as string[];
+          fonte(9, SUAVE);
+          const detalhes = [
+            ...(item.prioridade ? ["Prioridade"] : []),
+            ...(item.exigida > 1
+              ? [quantidadePendente(situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)]
+              : []),
+            ...(item.observacao
+              ? (doc.splitTextToSize(`Observação: ${item.observacao}`, larguraCelula - recuo) as string[])
+              : []),
+          ];
+          const alturaTexto = 1 + descricao.length * 4.6 + detalhes.length * 4.2;
+          celulas.push({ item, foto, escala, recuo, descricao, detalhes, altura: Math.max(alturaTexto, foto ? foto.altura * escala : 0) });
+        }
+        const altura = Math.max(...celulas.map((celula) => celula.altura)) + 5;
+        // O nome do grupo nunca fica sozinho no pé da página, e se repete quando o grupo passa para a seguinte.
+        const primeira = inicio === 0;
+        const cabe = y + altura + (primeira ? 7.5 : 0) <= FIM;
+        if (!cabe) novaPagina();
+        if (primeira) faixa(`${nome} (${itens.length})`);
+        else if (!cabe) faixa(`${nome} (continuação)`);
+        else linha(y);
+        const topo = y + 2.5;
+        celulas.forEach(({ item, foto, escala, recuo, descricao, detalhes }, coluna) => {
+          const x = MARGEM + coluna * (larguraCelula + vao);
+          if (foto) doc.addImage(foto.bytes, "JPEG", x, topo, foto.largura * escala, foto.altura * escala, item.foto, "NONE");
+          fonte(10.5, TINTA, "bold");
+          doc.text(descricao, x + recuo, topo + 3.6);
+          let abaixo = topo + 3.6 + descricao.length * 4.6;
+          for (const detalhe of detalhes) {
+            const destaque = detalhe === "Prioridade";
+            fonte(9, destaque ? SITUACOES.faltante.texto : SUAVE, destaque ? "bold" : "normal");
+            doc.text(detalhe, x + recuo, abaixo);
+            abaixo += 4.2;
+          }
+        });
+        y = topo + altura - 2.5;
       }
-      if (foto) {
-        const largura = foto.largura * escala;
-        doc.addImage(foto.bytes, "JPEG", LARGURA - MARGEM - largura, topo, largura, foto.altura * escala, item.foto, "NONE");
-      }
-      y = topo + altura - 2.5;
     }
   }
 
@@ -324,8 +349,8 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
     const doTitulo = 13;
     const naPagina = distribuirFotos(fotos, UTIL, Math.max(FIM - y - doTitulo, 1), vao);
     const emOutra = distribuirFotos(fotos, UTIL, FIM - MARGEM - doTitulo, vao);
-    // Fica na mesma página se as fotos saem com pelo menos metade da área que teriam numa página só delas.
-    const escolhida = naPagina.area >= emOutra.area / 2 ? naPagina : emOutra;
+    // Fica na mesma página se as fotos saem com pelo menos 40% da área que teriam numa página só delas.
+    const escolhida = naPagina.area >= emOutra.area * 0.4 ? naPagina : emOutra;
     if (escolhida === emOutra) novaPagina();
     titulo("Fotos da inspeção", 0);
     y += 1;

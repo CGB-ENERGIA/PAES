@@ -175,7 +175,7 @@ Ao registrar, o app de campo abre uma **tela própria** (`src/campo/TelaEnvio.sv
 - **Telefones**: ficam no banco (tabela `contatos`) e são editados no painel, em **Equipes > Contatos**. Nunca no código, que é público. Sem telefone, o WhatsApp abre a lista de conversas para o inspetor escolher. Precisa da migração `supabase/migrations/20261229100000_contatos.sql`; sem ela, o aviso funciona, só que sem o telefone.
 - **Fotos na mensagem**: `GET /api/foto/<uuid>.jpg` abre a foto **sem login**, para quem recebe a mensagem. O endereço tem o identificador da foto, que não dá para adivinhar, mas quem tiver o link vê a foto. Com muitos itens, a mensagem leva só as fotos da inspeção.
 - **Avisos por enviar**: um aviso que não foi aberto no WhatsApp fica numa lista na tela inicial do app por 7 dias. Numa inspeção feita sem conexão, ele aparece quando a fila consegue enviar.
-- **Gerar PDF** (`src/campo/pdf.ts`, com jsPDF): checklist completo com o símbolo da CGB, as pendências com foto e as fotos da inspeção, no maior tamanho que couber na página. É feito no celular e funciona sem conexão. Depois de gerado, dá para compartilhar ou baixar.
+- **Gerar PDF** (`src/campo/pdf.ts`, com jsPDF): checklist completo com o símbolo da CGB, as pendências separadas em **Faltantes** e **Trocar**, com foto, e as fotos da inspeção, no maior tamanho que couber na página. É feito no celular e funciona sem conexão. Depois de gerado, dá para compartilhar ou baixar.
 - A tela volta com as fotos se o celular fechar o PAES ao abrir o WhatsApp (vale por 2 horas).
 
 ## Pendências de configuração
