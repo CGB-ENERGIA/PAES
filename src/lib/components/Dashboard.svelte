@@ -2,6 +2,7 @@
   import { tick } from "svelte";
   import materiaisJson from "../data/materiais.json";
   import { api } from "../api";
+  import { baixarPdf } from "../baixarPdf";
   import { DIAS_PENDENCIA_ANTIGA, ROTULO_ESCOPO } from "../compartilhado";
   import type { AlvoControle, Dashboard, Materiais, RankingEquipe } from "../tipos";
   import { TODAS_AS_DATAS, dataHoje, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
@@ -134,18 +135,18 @@
     [...new Set([nomeTipo(equipe.tipoId), equipe.processo ?? "sem processo"]), equipe.base ? `base ${equipe.base}` : "sem base"].join(", ");
 
   // Quem precisa de atenção vem antes: mais itens em aberto; sem blitz, as nunca inspecionadas e depois as mais antigas.
-  const daLista = $derived(
+  const listar = (qual: Situacao) =>
     filtradas
-      .filter((equipe) => situacaoDe(equipe) === situacao)
+      .filter((equipe) => situacaoDe(equipe) === qual)
       .sort((a, b) => {
         const nome = a.prefixo.localeCompare(b.prefixo);
-        if (situacao === "sem-blitz") return (a.ultimaDeTodas ?? "").localeCompare(b.ultimaDeTodas ?? "") || nome;
-        if (situacao === "em-dia") return (b.ultimaData ?? "").localeCompare(a.ultimaData ?? "") || nome;
+        if (qual === "sem-blitz") return (a.ultimaDeTodas ?? "").localeCompare(b.ultimaDeTodas ?? "") || nome;
+        if (qual === "em-dia") return (b.ultimaData ?? "").localeCompare(a.ultimaData ?? "") || nome;
         // Com prioridade em aberto, a equipe vem antes de todas.
         if (a.prioritarias > 0 !== b.prioritarias > 0) return a.prioritarias > 0 ? -1 : 1;
         return (b.pendenciasAbertas ?? 0) - (a.pendenciasAbertas ?? 0) || nome;
-      }),
-  );
+      });
+  const daLista = $derived(listar(situacao));
 
   // No computador as duas listas ficam lado a lado, com a mesma altura, e rolam por dentro: mostram tudo.
   // Empilhadas (telas estreitas), cada uma mostra o começo e abre o resto num botão.
@@ -217,6 +218,32 @@
     ladoALado || mostrarMateriais ? (dados?.materiais ?? []) : (dados?.materiais ?? []).slice(0, MATERIAIS_INICIAIS),
   );
 
+  // ---- PDF ----
+
+  let gerando = $state(false);
+
+  // Os números são os da página. Os filtros valem só para as listas de equipes, como na tela.
+  async function pedirPdf() {
+    if (!dados || gerando) return;
+    gerando = true;
+    const d = dados;
+    const nome = d.mes ? formatarMes(d.mes) : "todas as datas";
+    await baixarPdf(async () => {
+      const { gerarPdfDoDashboard } = await import("../pdfDashboard");
+      return gerarPdfDoDashboard({
+        dados: d,
+        periodo: nome.charAt(0).toUpperCase() + nome.slice(1),
+        cobertura,
+        comPendencia: listar("pendencia"),
+        emDia: listar("em-dia"),
+        semBlitz: listar("sem-blitz"),
+        descricaoDa,
+        filtros: [processo, base ? `base ${base}` : "", busca.trim() ? `busca "${busca.trim()}"` : ""].filter(Boolean),
+      });
+    });
+    gerando = false;
+  }
+
   const situacoes: { valor: Situacao; rotulo: string }[] = [
     { valor: "pendencia", rotulo: "Com pendência" },
     { valor: "em-dia", rotulo: "Em dia" },
@@ -281,7 +308,12 @@
 <section class="dash">
   <header class="dash-topo">
     <h2>Dashboard</h2>
-    <SeletorPeriodo bind:periodo={mes} />
+    <div class="dash-acoes">
+      <button type="button" class="botao-secundario" disabled={!dados || gerando} onclick={pedirPdf}>
+        {gerando ? "Gerando..." : "Relatório em PDF"}
+      </button>
+      <SeletorPeriodo bind:periodo={mes} />
+    </div>
   </header>
 
   {#if erro}
@@ -502,6 +534,17 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px 20px;
+  }
+
+  .dash-acoes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dash-acoes > button {
+    min-height: 46px;
   }
 
   .dash-topo h2 {
@@ -915,6 +958,14 @@
   @media (max-width: 640px) {
     .dash-topo h2 {
       font-size: 1.8rem;
+    }
+
+    .dash-acoes {
+      flex: 1 1 100%;
+    }
+
+    .dash-acoes > button {
+      flex: 1 1 auto;
     }
 
     .cartao {

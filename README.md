@@ -122,6 +122,10 @@ Seguem os filtros da tela e separam **Faltantes**, **Trocar** e **Resolvidos** (
 - **Relatório em PDF**: tudo o que está na lista, com quantidade, valor e há quantos dias está em aberto. Organizado por equipe ou por material, conforme a lista: por material, serve de lista de separação ou de compra, com o total de unidades de cada um.
 - **PDF desta equipe** / **PDF deste material**: só o que está aberto à direita, com as fotos das trocas e as observações.
 
+## PDF do Dashboard
+
+**Relatório em PDF** (`src/lib/pdfDashboard.ts`): na primeira página, os números do período (equipes inspecionadas por processo, resolvidos, em aberto e os materiais que mais faltam); depois, a situação de cada equipe: com pendência, em dia e sem blitz. Os filtros da lista de equipes valem para essa segunda parte.
+
 ## Inspetor e fotos de evidência
 
 Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracteres) e de **1 a 3 fotos** tiradas no fim da inspeção, como evidência.

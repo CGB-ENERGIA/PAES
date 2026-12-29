@@ -73,6 +73,16 @@ export interface ColunasDaTabela {
   valor?: string;
 }
 
+// Lista compacta: uma linha por registro, sem grupos.
+export interface ColunaDaLista {
+  titulo: string;
+  // Em mm. A soma das colunas é a largura útil da folha.
+  largura: number;
+  direita?: boolean;
+}
+
+export type CelulaDaLista = string | { texto: string; cor: Cor };
+
 interface FotoPronta {
   bytes: Uint8Array;
   largura: number;
@@ -388,6 +398,61 @@ export class Folha {
       });
     }
     this.linha();
+  }
+
+  // Lista sob uma faixa com o nome, que se repete no alto da página quando continua na seguinte.
+  lista(nome: string, tom: Tom, colunas: ColunaDaLista[], linhas: CelulaDaLista[][], conta = String(linhas.length)) {
+    if (linhas.length === 0) return;
+    const { doc } = this;
+    const inicios = colunas.map((_, i) => MARGEM + colunas.slice(0, i).reduce((soma, coluna) => soma + coluna.largura, 0));
+    const escrever = (texto: string | string[], i: number, y: number) =>
+      colunas[i].direita
+        ? doc.text(texto, inicios[i] + colunas[i].largura - 3, y, { align: "right" })
+        : doc.text(texto, inicios[i] + 3, y);
+    const cabecalho = (continua: boolean) => {
+      this.faixa(continua ? `${nome} (continuação)` : `${nome} (${conta})`, tom);
+      this.fonte(8, SUAVE);
+      colunas.forEach((coluna, i) => escrever(coluna.titulo, i, this.y + 4.6));
+      this.y += 6.5;
+    };
+    this.y += 6;
+    if (this.y + 34 > FIM) this.novaPagina();
+    cabecalho(false);
+    linhas.forEach((linha, posicao) => {
+      const celulas = linha.map((celula, i) => {
+        const { texto, cor } = typeof celula === "string" ? { texto: celula, cor: undefined } : celula;
+        const forte = cor !== undefined || i === 0;
+        this.fonte(9, cor ?? TINTA, forte ? "bold" : "normal");
+        return { linhas: this.quebrar(texto, colunas[i].largura - 5), cor: cor ?? TINTA, forte };
+      });
+      const altura = Math.max(...celulas.map((celula) => celula.linhas.length)) * 4 + 2.6;
+      if (this.y + altura > FIM) {
+        this.novaPagina();
+        cabecalho(true);
+      }
+      if (posicao % 2 === 0) this.preencher(MARGEM, this.y, UTIL, altura, FAIXA);
+      celulas.forEach((celula, i) => {
+        this.fonte(9, celula.cor, celula.forte ? "bold" : "normal");
+        escrever(celula.linhas, i, this.y + 4.5);
+      });
+      this.y += altura;
+    });
+    this.linha();
+  }
+
+  // Uma parte do total, em barra, com o nome à esquerda e a conta à direita.
+  barra(rotulo: string, parte: number, total: number, cor: Cor) {
+    const xBarra = MARGEM + 46;
+    const largura = UTIL - 46 - 44;
+    const fracao = total > 0 ? Math.min(1, parte / total) : 0;
+    if (this.y + 7.4 > FIM) this.novaPagina();
+    this.fonte(10, TINTA, "bold");
+    this.doc.text(rotulo, MARGEM, this.y + 4.4);
+    this.preencher(xBarra, this.y + 1.2, largura, 4, TONS.neutro.fundo);
+    if (fracao > 0) this.preencher(xBarra, this.y + 1.2, largura * fracao, 4, cor);
+    this.fonte(9.5);
+    this.doc.text(`${parte} de ${total}  (${Math.round(fracao * 100)}%)`, MARGEM + UTIL, this.y + 4.4, { align: "right" });
+    this.y += 7.4;
   }
 
   // Uma frase solta, em tom discreto ou em destaque.
