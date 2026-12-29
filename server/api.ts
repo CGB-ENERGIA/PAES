@@ -1483,11 +1483,54 @@ async function listarItensDaBlitz(id: number): Promise<ItemVerificado[]> {
     });
 }
 
+// Exclui a blitz e as fotos dela (as da inspeção e as dos itens). A blitz sai primeiro: se as fotos falharem, o que
+// sobra são arquivos sem uso, nunca uma blitz sem as fotos.
 async function removerBlitz(id: number): Promise<Response> {
+  const [blitz, itens, pessoas] = await Promise.all([
+    db.from("blitzes").select("fotos").eq("id", id).maybeSingle(),
+    db.from("blitz_itens").select("foto").eq("blitz_id", id).not("foto", "is", null),
+    db.from("blitz_epi_pessoas").select("foto").eq("blitz_id", id).not("foto", "is", null),
+  ]);
+  const falha = blitz.error ?? itens.error ?? pessoas.error;
+  if (falha) throw falha;
+  if (!blitz.data) throw new ErroValidacao("Blitz não encontrada.", 404);
+  const caminhos = [
+    ...new Set<string>([
+      ...((blitz.data.fotos ?? []) as string[]),
+      ...[...(itens.data ?? []), ...(pessoas.data ?? [])].map((linha) => linha.foto as string),
+    ]),
+  ];
+
   const { data, error } = await db.from("blitzes").delete().eq("id", id).select("id");
   if (error) throw error;
   if (data.length === 0) throw new ErroValidacao("Blitz não encontrada.", 404);
-  return semConteudo();
+
+  try {
+    return resposta({ fotos: await apagarFotosSemUso(caminhos), fotosPendentes: false });
+  } catch (erro) {
+    console.error(`Blitz ${id} excluída, mas as fotos ficaram no armazenamento:`, erro);
+    return resposta({ fotos: 0, fotosPendentes: true });
+  }
+}
+
+// Apaga do bucket as fotos que nenhuma blitz usa mais. Devolve quantas saíram.
+async function apagarFotosSemUso(caminhos: string[]): Promise<number> {
+  const emUso = await Promise.all(
+    caminhos.map(async (caminho) => {
+      const usos = await Promise.all([
+        db.from("blitzes").select("id").contains("fotos", JSON.stringify([caminho])).limit(1),
+        db.from("blitz_itens").select("blitz_id").eq("foto", caminho).limit(1),
+        db.from("blitz_epi_pessoas").select("blitz_id").eq("foto", caminho).limit(1),
+      ]);
+      for (const uso of usos) if (uso.error) throw uso.error;
+      return usos.some((uso) => (uso.data ?? []).length > 0);
+    }),
+  );
+  const livres = caminhos.filter((_, indice) => !emUso[indice]);
+  if (livres.length === 0) return 0;
+  const { data, error } = await db.storage.from(BUCKET_EVIDENCIAS).remove(livres);
+  if (error) throw error;
+  return data.length;
 }
 
 // ---------- Controle de pendências ----------

@@ -159,7 +159,8 @@ export const api = {
   blitzes: (mes: string) => requisitar<BlitzResumo[]>(`/api/blitz?mes=${mes}`),
   // Tudo o que a blitz verificou, inclusive o que estava OK.
   itensDaBlitz: (id: number) => requisitar<ItemVerificado[]>(`/api/blitz/${id}/itens`),
-  removerBlitz: (id: number) => requisitar<void>(`/api/blitz/${id}`, { method: "DELETE" }),
+  removerBlitz: (id: number) =>
+    requisitar<{ fotos: number; fotosPendentes: boolean }>(`/api/blitz/${id}`, { method: "DELETE" }),
 
   pendenciasDePrioridade: () => requisitar<AlertaPrioridade>("/api/pendencias/prioridade"),
   pendencias: (situacao: FiltroPendencias) => requisitar<ListaPendencias>(`/api/pendencias?situacao=${situacao}`),

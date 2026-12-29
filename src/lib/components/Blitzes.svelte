@@ -116,11 +116,12 @@
   }
 
   async function excluir(blitz: BlitzResumo) {
-    const pergunta = `Excluir a blitz de ${blitz.prefixo} de ${formatarData(blitz.data)}? O que ela encontrou sai do Controle. Essa ação não pode ser desfeita.`;
+    const pergunta = `Excluir a blitz de ${blitz.prefixo} de ${formatarData(blitz.data)}? O que ela encontrou sai do Controle e as fotos são apagadas. Essa ação não pode ser desfeita.`;
     if (!confirm(pergunta)) return;
     try {
-      await api.removerBlitz(blitz.id);
-      mostrarAviso("ok", "Blitz excluída.");
+      const { fotos, fotosPendentes } = await api.removerBlitz(blitz.id);
+      if (fotosPendentes) mostrarAviso("erro", "Blitz excluída, mas não foi possível apagar as fotos dela.");
+      else mostrarAviso("ok", fotos > 0 ? `Blitz excluída, com ${plural(fotos, "foto", "fotos")}.` : "Blitz excluída.");
       selecionada = null;
       await carregar(periodo);
     } catch (falha) {

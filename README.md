@@ -59,7 +59,7 @@ A senha vem da variável `CEM_SENHA` ou, se ela não existir, da primeira linha 
 | Perfil | O que pode |
 | --- | --- |
 | Proprietário | Tudo, inclusive a página **Usuários**: criar usuários e definir o perfil (cargo) de cada um. Hoje são `italo.fontes@cgbengenharia.com.br` e `talison.sousa@cgbengenharia.com.br`, definidos por migração; a página não cria proprietários. |
-| Administrador | Todas as funcionalidades do sistema, menos a página Usuários: equipes, colaboradores, importações, exclusão de blitz e resolução de pendências. |
+| Administrador | Todas as funcionalidades do sistema, menos a página Usuários: equipes, colaboradores, importações, exclusão de blitz (com as fotos dela) e resolução de pendências. |
 | Usuário | Só consulta: vê Dashboard, Blitzes, Controle, Materiais e Equipes, e exporta planilhas, sem alterar nada. |
 
 O servidor impõe os perfis em toda rota: quem só consulta recebe 403 em qualquer alteração, e só o proprietário acessa `/api/usuarios`. Esconder botões e abas no painel é conforto, não proteção.
