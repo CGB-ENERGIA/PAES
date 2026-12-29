@@ -41,6 +41,12 @@ export const STATUS_LABEL: Record<StatusItem, string> = {
   faltante: "Faltante",
 };
 
+// Quantas unidades estão pendentes: "Faltam 2 de 20", "Trocar 1 de 2". Só "2 de 20" pareceria que há 2.
+export function quantidadePendente(situacao: "troca" | "faltante", quantidade: number, exigida: number): string {
+  const verbo = situacao === "troca" ? "Trocar" : quantidade === 1 ? "Falta" : "Faltam";
+  return `${verbo} ${quantidade} de ${exigida}`;
+}
+
 // O que está em aberto agora de material de prioridade.
 export function alertaDePrioridade(pendencias: Pendencia[]): AlertaPrioridade {
   const criticas = pendencias.filter((p) => p.prioridade && p.resolvidaEm === null);

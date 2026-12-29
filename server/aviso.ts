@@ -1,5 +1,5 @@
 import type { AvisoBlitz, NovaBlitz } from "../src/lib/tipos";
-import { blitzDoEncarregado } from "../src/lib/compartilhado";
+import { blitzDoEncarregado, quantidadePendente } from "../src/lib/compartilhado";
 import type { Catalogo } from "./catalogo";
 import { contatoDaEquipe } from "./contatos";
 
@@ -63,7 +63,7 @@ function escreverMensagem(blitz: NovaBlitz, itens: ItemDoAviso[], nome: string |
       "",
       `*${titulo} (${doTipo.length}):*`,
       ...doTipo.flatMap((item) => [
-        `${item.prioridade ? "🚨" : situacao === "troca" ? "🔁" : "❌"} ${item.descricao}${item.exigida > 1 ? ` (${item.quantidade} de ${item.exigida})` : ""}`,
+        `${item.prioridade ? "🚨" : situacao === "troca" ? "🔁" : "❌"} ${item.descricao}${item.exigida > 1 ? ` (${quantidadePendente(situacao, item.quantidade, item.exigida).toLowerCase()})` : ""}`,
         ...(item.observacao ? [`Obs.: ${item.observacao}`] : []),
         ...(comFotosDosItens && item.foto ? [linkDaFoto(origem, item.foto)] : []),
       ]),

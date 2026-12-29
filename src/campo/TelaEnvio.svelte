@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
+  import { quantidadePendente } from "../lib/compartilhado";
   import { formatarData } from "../lib/format";
   import { contarSituacoes, itensPendentes, linkWhatsapp, type Conclusao, type Relatorio } from "./conclusao";
 
@@ -151,7 +152,11 @@
               <div class="texto">
                 <strong>{item.descricao}</strong>
                 <span class="situacao" data-situacao={item.situacao}>
-                  {item.situacao === "nao_ok" ? "Troca" : "Faltante"}{#if item.exigida > 1}, {item.quantidade} de {item.exigida}{/if}
+                  {#if item.exigida > 1}
+                    {quantidadePendente(item.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)}
+                  {:else}
+                    {item.situacao === "nao_ok" ? "Troca" : "Faltante"}
+                  {/if}
                 </span>
                 {#if item.prioridade}<span class="prioridade">Prioridade</span>{/if}
                 {#if item.observacao}<span class="observacao">{item.observacao}</span>{/if}

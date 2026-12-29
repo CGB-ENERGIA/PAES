@@ -1,4 +1,5 @@
 import { jsPDF } from "jspdf";
+import { quantidadePendente } from "../lib/compartilhado";
 import { formatarData } from "../lib/format";
 import { contarSituacoes, itensPendentes, type Relatorio, type SituacaoNoRelatorio } from "./conclusao";
 import { jpegReduzido } from "./foto";
@@ -26,8 +27,9 @@ const MARGEM = 15;
 const UTIL = LARGURA - 2 * MARGEM;
 const FIM = ALTURA - 18;
 
-// Lado maior das fotos no arquivo: nítido no papel e leve para mandar pelo WhatsApp.
-const LADO_FOTO = 1000;
+// Lado maior das fotos no arquivo, em pixels: nítido no papel e leve para mandar pelo WhatsApp. As da inspeção saem maiores.
+const LADO_FOTO_ITEM = 900;
+const LADO_FOTO_INSPECAO = 1400;
 
 interface FotoPronta {
   bytes: Uint8Array;
@@ -35,7 +37,7 @@ interface FotoPronta {
   altura: number;
 }
 
-async function prepararFoto(blob: Blob): Promise<FotoPronta | null> {
+async function prepararFoto(blob: Blob, ladoMaximo: number): Promise<FotoPronta | null> {
   const url = URL.createObjectURL(blob);
   const imagem = new Image();
   try {
@@ -45,7 +47,7 @@ async function prepararFoto(blob: Blob): Promise<FotoPronta | null> {
       imagem.src = url;
     });
     const { naturalWidth: largura, naturalHeight: altura } = imagem;
-    const reduzida = await jpegReduzido(imagem, largura, altura, LADO_FOTO);
+    const reduzida = await jpegReduzido(imagem, largura, altura, ladoMaximo);
     return { bytes: new Uint8Array(await reduzida.arrayBuffer()), largura, altura };
   } catch {
     // Uma foto que não abre não impede o resto do documento.
@@ -54,6 +56,54 @@ async function prepararFoto(blob: Blob): Promise<FotoPronta | null> {
     imagem.src = "";
     URL.revokeObjectURL(url);
   }
+}
+
+interface FotoNoLugar {
+  foto: FotoPronta;
+  x: number;
+  y: number;
+  largura: number;
+  altura: number;
+}
+
+interface DistribuicaoFotos {
+  lugares: FotoNoLugar[];
+  area: number;
+  altura: number;
+}
+
+// Distribui as fotos em linhas, na ordem, sem cortar, e escolhe a divisão em que elas ficam maiores no espaço dado.
+function distribuirFotos(fotos: FotoPronta[], largura: number, altura: number, vao: number): DistribuicaoFotos {
+  let melhor: DistribuicaoFotos = { lugares: [], area: 0, altura: 0 };
+  // Cada bit diz se há quebra de linha depois da foto.
+  for (let quebras = 0; quebras < 2 ** (fotos.length - 1); quebras++) {
+    const linhas: FotoPronta[][] = [[]];
+    fotos.forEach((foto, posicao) => {
+      linhas[linhas.length - 1].push(foto);
+      if (posicao < fotos.length - 1 && quebras & (1 << posicao)) linhas.push([]);
+    });
+    // Em cada linha as fotos têm a mesma altura e ocupam a largura toda; se passar da altura, todas encolhem juntas.
+    const alturas = linhas.map(
+      (linha) => (largura - vao * (linha.length - 1)) / linha.reduce((soma, foto) => soma + foto.largura / foto.altura, 0),
+    );
+    const espaco = altura - vao * (linhas.length - 1);
+    const escala = Math.min(1, espaco / alturas.reduce((soma, h) => soma + h, 0));
+    const lugares: FotoNoLugar[] = [];
+    let y = 0;
+    linhas.forEach((linha, indice) => {
+      const h = alturas[indice] * escala;
+      let x = 0;
+      for (const foto of linha) {
+        const w = (h * foto.largura) / foto.altura;
+        lugares.push({ foto, x, y, largura: w, altura: h });
+        x += w + vao;
+      }
+      y += h + vao;
+    });
+    const area = lugares.reduce((soma, lugar) => soma + lugar.largura * lugar.altura, 0);
+    if (area > melhor.area) melhor = { lugares, area, altura: y - vao };
+  }
+  return melhor;
 }
 
 export function nomeDoArquivo(relatorio: Relatorio): string {
@@ -187,8 +237,8 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
     }
     for (const item of pendentes) {
       const blob = item.foto ? await lerFoto(item.foto) : null;
-      const foto = blob ? await prepararFoto(blob) : null;
-      const ladoFoto = 30;
+      const foto = blob ? await prepararFoto(blob, LADO_FOTO_ITEM) : null;
+      const ladoFoto = 48;
       // Inteira, sem cortar nem esticar.
       const escala = foto ? Math.min(ladoFoto / foto.largura, ladoFoto / foto.altura) : 0;
       const larguraTexto = UTIL - (foto ? ladoFoto + 5 : 0);
@@ -197,7 +247,7 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
       fonte(9, SUAVE);
       const detalhes = [
         ...(item.prioridade ? ["Prioridade"] : []),
-        ...(item.exigida > 1 ? [`${item.quantidade} de ${item.exigida} exigidos`] : []),
+        ...(item.exigida > 1 ? [quantidadePendente(item.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida)] : []),
         ...(item.observacao ? (doc.splitTextToSize(`Observação: ${item.observacao}`, larguraTexto) as string[]) : []),
       ];
       const alturaTexto = 7 + descricao.length * 4.6 + detalhes.length * 4.2;
@@ -256,33 +306,33 @@ export async function gerarPdf(relatorio: Relatorio, lerFoto: (id: string) => Pr
     etiqueta(item.situacao, X_SITUACAO, y + 1.3);
     if (comQuantidade) {
       fonte(7.5, SUAVE);
-      doc.text(`${item.quantidade} de ${item.exigida}`, X_SITUACAO + 11, y + 9.3, { align: "center" });
+      doc.text(quantidadePendente(item.situacao === "nao_ok" ? "troca" : "faltante", item.quantidade, item.exigida), X_SITUACAO + 11, y + 9.3, { align: "center" });
     }
     y += altura;
   });
   linha(y);
 
-  // Fotos da inspeção, lado a lado.
+  // Fotos da inspeção, no maior tamanho que couber.
   const fotos: FotoPronta[] = [];
   for (const id of relatorio.fotos) {
     const blob = await lerFoto(id);
-    const foto = blob ? await prepararFoto(blob) : null;
+    const foto = blob ? await prepararFoto(blob, LADO_FOTO_INSPECAO) : null;
     if (foto) fotos.push(foto);
   }
   if (fotos.length > 0) {
     const vao = 4;
-    const largura = (UTIL - 2 * vao) / 3;
-    // Se o fim da página ainda comporta fotos de bom tamanho, elas encolhem para caber nele.
-    const sobra = FIM - y - 17;
-    const alturaMaxima = sobra >= 45 ? Math.min(sobra, 85) : 85;
-    const alturas = fotos.map((foto) => Math.min((largura * foto.altura) / foto.largura, alturaMaxima));
-    titulo("Fotos da inspeção", Math.max(...alturas) + 4);
+    const doTitulo = 13;
+    const naPagina = distribuirFotos(fotos, UTIL, Math.max(FIM - y - doTitulo, 1), vao);
+    const emOutra = distribuirFotos(fotos, UTIL, FIM - MARGEM - doTitulo, vao);
+    // Fica na mesma página se as fotos saem com pelo menos metade da área que teriam numa página só delas.
+    const escolhida = naPagina.area >= emOutra.area / 2 ? naPagina : emOutra;
+    if (escolhida === emOutra) novaPagina();
+    titulo("Fotos da inspeção", 0);
     y += 1;
-    fotos.forEach((foto, posicao) => {
-      const larguraReal = (alturas[posicao] * foto.largura) / foto.altura;
-      doc.addImage(foto.bytes, "JPEG", MARGEM + posicao * (largura + vao), y, larguraReal, alturas[posicao], `inspecao-${posicao}`, "NONE");
+    escolhida.lugares.forEach(({ foto, x, y: topo, largura, altura }, posicao) => {
+      doc.addImage(foto.bytes, "JPEG", MARGEM + x, y + topo, largura, altura, `inspecao-${posicao}`, "NONE");
     });
-    y += Math.max(...alturas);
+    y += escolhida.altura;
   }
 
   // Rodapé, já sabendo quantas páginas são.
