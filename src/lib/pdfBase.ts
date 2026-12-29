@@ -47,6 +47,32 @@ export interface ItemDaFolha {
   foto?: LerFoto;
 }
 
+// Tabela dividida em grupos (por equipe ou por material).
+export interface LinhaDaTabela {
+  nome: string;
+  // Linha menor, sob o nome.
+  origem: string;
+  situacao: { rotulo: string; tom: Tom };
+  quando: Detalhe;
+  // Linha menor, sob o "quando".
+  complemento?: string;
+  valor?: string;
+}
+
+export interface GrupoDaTabela {
+  nome: string;
+  // Curto, à direita do nome.
+  resumo: string;
+  linhas: LinhaDaTabela[];
+}
+
+export interface ColunasDaTabela {
+  nome: string;
+  situacao: string;
+  quando: string;
+  valor?: string;
+}
+
 interface FotoPronta {
   bytes: Uint8Array;
   largura: number;
@@ -247,6 +273,7 @@ export class Folha {
 
   // Um grupo de itens sob uma faixa com o nome. Em duas colunas quando há fotos, que ficam à esquerda do texto.
   async grupo(nome: string, tom: Tom, itens: ItemDaFolha[], colunas: 1 | 2) {
+    if (itens.length === 0) return;
     this.y += 2;
     const vao = 6;
     const largura = (UTIL - vao * (colunas - 1)) / colunas;
@@ -289,6 +316,88 @@ export class Folha {
       });
       this.y = topo + altura - 2.5;
     }
+  }
+
+  // Tabela sob uma faixa com o nome. A faixa e o grupo se repetem no alto da página quando continuam na seguinte.
+  tabela(nome: string, tom: Tom, colunas: ColunasDaTabela, grupos: GrupoDaTabela[]) {
+    const total = grupos.reduce((soma, grupo) => soma + grupo.linhas.length, 0);
+    if (total === 0) return;
+    const { doc } = this;
+    const recuo = MARGEM + 3;
+    const direita = MARGEM + UTIL - 3;
+    const xSituacao = MARGEM + 92;
+    const xQuando = MARGEM + 124;
+    const larguraNome = xSituacao - MARGEM - 7;
+    // O valor fica na linha de cima: o complemento, na de baixo, tem a largura toda.
+    const larguraQuando = direita + 1 - xQuando;
+    const alturaGrupo = 6.8;
+
+    const cabecalho = (continua: boolean) => {
+      this.faixa(continua ? `${nome} (continuação)` : `${nome} (${total})`, tom);
+      this.fonte(8, SUAVE);
+      doc.text(colunas.nome, recuo, this.y + 4.6);
+      doc.text(colunas.situacao, xSituacao, this.y + 4.6);
+      doc.text(colunas.quando, xQuando, this.y + 4.6);
+      if (colunas.valor) doc.text(colunas.valor, direita, this.y + 4.6, { align: "right" });
+      this.y += 6.5;
+    };
+
+    this.y += 6;
+    if (this.y + 40 > FIM) this.novaPagina();
+    cabecalho(false);
+    for (const grupo of grupos) {
+      this.fonte(10, TINTA, "bold");
+      const titulo = this.quebrar(grupo.nome, UTIL - 60);
+      const alturaDoTitulo = alturaGrupo + (titulo.length - 1) * 4.4;
+      const abrirGrupo = (continua: boolean) => {
+        this.preencher(MARGEM, this.y, UTIL, alturaDoTitulo, FAIXA);
+        this.fonte(10, TINTA, "bold");
+        doc.text(titulo, recuo, this.y + 4.8);
+        this.fonte(8.5, SUAVE);
+        doc.text(continua ? "continuação" : grupo.resumo, direita, this.y + 4.7, { align: "right" });
+        this.y += alturaDoTitulo;
+      };
+      grupo.linhas.forEach((item, posicao) => {
+        this.fonte(9.5);
+        const linhasNome = this.quebrar(item.nome, larguraNome);
+        this.fonte(8);
+        const origem = this.quebrar(item.origem, larguraNome);
+        const complemento = item.complemento ? this.quebrar(item.complemento, larguraQuando) : [];
+        const altura = Math.max(linhasNome.length * 4.2 + origem.length * 3.6, 4.2 + complemento.length * 3.6) + 4;
+        if (this.y + altura + (posicao === 0 ? alturaDoTitulo : 0) > FIM) {
+          this.novaPagina();
+          cabecalho(true);
+          abrirGrupo(posicao > 0);
+        } else if (posicao === 0) abrirGrupo(false);
+        else this.linha();
+        const topo = this.y + 4.8;
+        this.fonte(9.5);
+        doc.text(linhasNome, recuo, topo);
+        this.fonte(8, SUAVE);
+        doc.text(origem, recuo, topo + linhasNome.length * 4.2 - 0.2);
+        this.etiqueta(item.situacao.rotulo, item.situacao.tom, xSituacao, this.y + 1.4, 27);
+        this.fonte(9.5, item.quando.cor ?? TINTA, item.quando.cor ? "bold" : "normal");
+        doc.text(item.quando.texto, xQuando, topo);
+        this.fonte(8, SUAVE);
+        if (complemento.length > 0) doc.text(complemento, xQuando, topo + 4);
+        if (item.valor) {
+          this.fonte(9.5);
+          doc.text(item.valor, direita, topo, { align: "right" });
+        }
+        this.y += altura;
+      });
+    }
+    this.linha();
+  }
+
+  // Uma frase solta, em tom discreto ou em destaque.
+  frase(texto: string, cor?: Cor) {
+    this.fonte(9.5, cor ?? SUAVE, cor ? "bold" : "normal");
+    const linhas = this.quebrar(texto, UTIL);
+    if (this.y + linhas.length * 4.6 + 2 > FIM) this.novaPagina();
+    this.fonte(9.5, cor ?? SUAVE, cor ? "bold" : "normal");
+    this.doc.text(linhas, MARGEM, this.y + 3);
+    this.y += linhas.length * 4.6 + 1.4;
   }
 
   private imagem(foto: FotoPronta, x: number, y: number, largura: number, altura: number) {

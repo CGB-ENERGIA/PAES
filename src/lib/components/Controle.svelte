@@ -4,6 +4,7 @@
   import { DIAS_PENDENCIA_ANTIGA, PROCESSOS, alertaDePrioridade } from "../compartilhado";
   import type { AlvoControle, FiltroPendencias, FotoBlitz, Grupo, Pendencia } from "../tipos";
   import { mostrarAviso } from "../avisos.svelte";
+  import { baixarPdf } from "../baixarPdf";
   import { podeEditar } from "../sessao.svelte";
   import { dataHoje, formatarData, moeda, normalizarTexto, numero } from "../format";
   import { guardarEstado, lerEstado } from "../estado";
@@ -536,6 +537,27 @@
     }
   }
 
+  // PDF do que está na tela, com os filtros usados: a lista inteira ou só a equipe (ou o material) aberta.
+  let gerando = $state<"lista" | "selecao" | null>(null);
+
+  async function pedirPdf(qual: "lista" | "selecao") {
+    if (gerando) return;
+    gerando = qual;
+    const usados = [
+      soPrioridade ? "prioridade" : "",
+      filtroStatus === "faltante" ? "só faltantes" : filtroStatus === "troca" ? "só trocas" : "",
+      soAntigas && mostrar !== "resolvidas" ? `há mais de ${LIMITE_DIAS} dias` : "",
+      filtroGrupo ? `só ${filtroGrupo}` : "",
+      filtroProcesso,
+      busca.trim() ? `busca "${busca.trim()}"` : "",
+    ].filter(Boolean);
+    await baixarPdf(async () => {
+      const pdf = await import("../pdfControle");
+      return qual === "lista" ? pdf.gerarPdfDoControle(visiveis, vista, usados) : pdf.gerarPdfDaSelecao(itens, vista, usados);
+    });
+    gerando = null;
+  }
+
   const situacoes: { valor: FiltroPendencias; rotulo: string }[] = [
     { valor: "abertas", rotulo: "Em aberto" },
     { valor: "resolvidas", rotulo: "Resolvidas" },
@@ -645,6 +667,9 @@
   {#if podeEditar()}
     <ImportarBaixas aoAplicar={carregar} />
   {/if}
+  <button class="botao-secundario" type="button" onclick={() => pedirPdf("lista")} disabled={gerando !== null || visiveis.length === 0}>
+    {gerando === "lista" ? "Gerando..." : "Relatório em PDF"}
+  </button>
   <button class="botao-secundario" type="button" onclick={exportar} disabled={exportando || !carregou}>
     {exportando ? "Exportando..." : "Exportar planilha"}
   </button>
@@ -859,6 +884,11 @@
               </span>
               <span>{inteiro(cabeca.resolvidas)} de {plural(cabeca.total, "item resolvido", "itens resolvidos")}</span>
             </div>
+            {#if itens.length > 0}
+              <button type="button" class="botao-secundario detalhe-pdf" disabled={gerando !== null} onclick={() => pedirPdf("selecao")}>
+                {gerando === "selecao" ? "Gerando..." : vista === "equipe" ? "PDF desta equipe" : "PDF deste material"}
+              </button>
+            {/if}
           </header>
 
           {#if fotosDaEquipe.length > 0}
@@ -1272,10 +1302,33 @@
   }
 
   .detalhe-topo {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 16px;
     padding: 18px 20px;
+  }
+
+  .detalhe-topo > * {
+    grid-column: 1;
+  }
+
+  .detalhe-pdf {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: start;
+    min-height: 44px;
+  }
+
+  @media (max-width: 640px) {
+    .detalhe-topo {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .detalhe-pdf {
+      grid-column: 1;
+      grid-row: auto;
+      margin-top: 6px;
+    }
   }
 
   .voltar + .detalhe-topo {

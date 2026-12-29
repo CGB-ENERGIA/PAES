@@ -7,6 +7,7 @@
   import type { AlvoControle, BlitzResumo, EscopoBlitz, Materiais, SituacaoAtual } from "../tipos";
   import { TODAS_AS_DATAS, dataHoje, diaEmBrasilia, formatarData, formatarMes, mesHoje, normalizarTexto, numero } from "../format";
   import { mostrarAviso } from "../avisos.svelte";
+  import { baixarPdf } from "../baixarPdf";
   import { podeEditar } from "../sessao.svelte";
   import { guardarEstado, lerEstado } from "../estado";
   import Carregando from "./Carregando.svelte";
@@ -341,28 +342,15 @@
 
   let gerando = $state<"blitz" | "periodo" | null>(null);
 
-  // O gerador só é baixado quando alguém pede um PDF.
-  async function baixarPdf(qual: "blitz" | "periodo", gerar: (pdf: typeof import("../pdfResolucoes")) => Promise<File>) {
+  // O gerador só é carregado quando alguém pede um PDF.
+  async function pedirPdf(qual: "blitz" | "periodo", gerar: (pdf: typeof import("../pdfResolucoes")) => Promise<File>) {
     if (gerando) return;
     gerando = qual;
-    try {
-      const arquivo = await gerar(await import("../pdfResolucoes"));
-      const url = URL.createObjectURL(arquivo);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = arquivo.name;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      mostrarAviso("ok", "PDF baixado.");
-    } catch (falha) {
-      console.error(falha);
-      mostrarAviso("erro", "Não foi possível gerar o PDF. Atualize a página e tente de novo.");
-    } finally {
-      gerando = null;
-    }
+    await baixarPdf(async () => gerar(await import("../pdfResolucoes")));
+    gerando = null;
   }
 
-  const pdfDaBlitz = (blitz: BlitzResumo) => baixarPdf("blitz", (pdf) => pdf.gerarPdfDaBlitz(blitz, nomeTipo(blitz.tipoId)));
+  const pdfDaBlitz = (blitz: BlitzResumo) => pedirPdf("blitz", (pdf) => pdf.gerarPdfDaBlitz(blitz, nomeTipo(blitz.tipoId)));
 
   // O relatório leva exatamente as blitzes que estão na lista, e diz quais filtros valiam.
   function pdfDoPeriodo() {
@@ -375,7 +363,7 @@
       inspetor ? `inspetor ${inspetores.find((i) => i.chave === inspetor)?.nome ?? ""}` : "",
       busca.trim() ? `busca "${busca.trim()}"` : "",
     ].filter(Boolean);
-    return baixarPdf("periodo", (pdf) => pdf.gerarPdfDoPeriodo(visiveis, nome, usados));
+    return pedirPdf("periodo", (pdf) => pdf.gerarPdfDoPeriodo(visiveis, nome, usados));
   }
 
   let fotoAberta = $state<number | null>(null);

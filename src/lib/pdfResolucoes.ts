@@ -1,29 +1,11 @@
 import { achadosDaBlitz, type Achado } from "./achados";
 import { blitzDoEncarregado } from "./compartilhado";
 import { diaEmBrasilia, formatarData } from "./format";
-import { FAIXA, FIM, Folha, MARGEM, SUAVE, TINTA, TONS, UTIL, parteDoNome, type ItemDaFolha, type LerFoto } from "./pdfBase";
-import type { BlitzResumo, FotoBlitz } from "./tipos";
+import { FIM, Folha, MARGEM, TONS, UTIL, parteDoNome, type GrupoDaTabela, type ItemDaFolha } from "./pdfBase";
+import { comoFoiResolvido, diasAteResolver, diasEntre, etiquetaDaSituacao, hojeEmBrasilia, lerFoto, plural, situacaoEm, textoDoPrazo } from "./pdfPainel";
+import type { BlitzResumo } from "./tipos";
 
 // Relatórios da aba Blitzes, com o que foi resolvido em destaque: de uma blitz (com as fotos) ou das que estão na tela.
-
-const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
-
-// O link assinado da listagem vale 1 hora; este endereço não vence com a página aberta. A foto começa a ser baixada já
-// aqui, para virem todas juntas, e não uma de cada vez.
-function lerFoto(foto: FotoBlitz): LerFoto {
-  const pedido = fetch(`/api/foto/${foto.caminho.slice("campo/".length)}`)
-    .then((resposta) => (resposta.ok ? resposta.blob() : null))
-    .catch(() => null);
-  return () => pedido;
-}
-
-// Dias entre a inspeção e a resolução. Nulo se a resolução tem data anterior à inspeção.
-function diasAteResolver(blitz: BlitzResumo, resolvidaEm: string): number | null {
-  const dias = Math.round((Date.parse(diaEmBrasilia(resolvidaEm)) - Date.parse(blitz.data.slice(0, 10))) / 86_400_000);
-  return dias >= 0 ? dias : null;
-}
-
-const textoDoPrazo = (dias: number) => (dias === 0 ? "no mesmo dia" : `em ${plural(dias, "dia", "dias")}`);
 
 // Como o item estava na inspeção: no passado, se já foi resolvido.
 function comoEstava(achado: Achado): string {
@@ -71,7 +53,7 @@ export async function gerarPdfDaBlitz(blitz: BlitzResumo, nomeTipo: string): Pro
       ...(repetidos.length > 0 ? [{ total: String(repetidos.length), rotulo: repetidos.length === 1 ? "VISTO DE NOVO" : "VISTOS DE NOVO", tom: TONS.neutro }] : []),
     ]);
     const paraFolha = (achado: Achado): ItemDaFolha => {
-      const dias = achado.resolvidaEm ? diasAteResolver(blitz, achado.resolvidaEm) : null;
+      const dias = achado.resolvidaEm ? diasAteResolver(blitz.data, achado.resolvidaEm) : null;
       const comoFoi = [
         ...(dias === null ? [] : [dias === 0 ? "No mesmo dia" : `${plural(dias, "dia", "dias")} depois`]),
         ...(achado.resolvidaPor ? [dias === null ? `Por ${achado.resolvidaPor}` : `por ${achado.resolvidaPor}`] : []),
@@ -104,7 +86,7 @@ export async function gerarPdfDaBlitz(blitz: BlitzResumo, nomeTipo: string): Pro
   await folha.fotosDaInspecao(fotosDaInspecao);
   const pessoa = blitz.escopo === "epi" && blitz.colaboradores.length === 1 ? `-${parteDoNome(blitz.colaboradores[0])}` : "";
   return folha.fechar(
-    `Inspeção de ${tipo}, ${blitz.prefixo}, ${data}. Situação em ${formatarData(diaEmBrasilia(new Date().toISOString()))}`,
+    `Inspeção de ${tipo}, ${blitz.prefixo}, ${data}. ${situacaoEm()}`,
     `Inspecao-${parteDoNome(tipo)}-${parteDoNome(blitz.prefixo)}${pessoa}-${blitz.data.slice(0, 10)}.pdf`,
   );
 }
@@ -134,7 +116,7 @@ export async function gerarPdfDoPeriodo(blitzes: BlitzResumo[], periodo: string,
       resolvidas.push({ blitz, achado });
     }
   }
-  const prazos = resolvidas.map(({ blitz, achado }) => diasAteResolver(blitz, achado.resolvidaEm!)).filter((dias) => dias !== null);
+  const prazos = resolvidas.map(({ blitz, achado }) => diasAteResolver(blitz.data, achado.resolvidaEm!)).filter((dias) => dias !== null);
   const media = prazos.length > 0 ? Math.round(prazos.reduce((soma, dias) => soma + dias, 0) / prazos.length) : null;
   const conformes = ordenadas.filter((blitz) => blitz.conforme);
 
@@ -152,91 +134,36 @@ export async function gerarPdfDoPeriodo(blitzes: BlitzResumo[], periodo: string,
     { total: String(conformes.length), rotulo: conformes.length === 1 ? "BLITZ SEM PENDÊNCIA" : "BLITZES SEM PENDÊNCIA", tom: TONS.neutro },
   ]);
 
-  // Tabela por equipe. A equipe se repete no alto da página quando continua na seguinte.
-  const X_SITUACAO = MARGEM + 92;
-  const X_QUANDO = MARGEM + 124;
-  const tabela = (titulo: string, tom: (typeof TONS)[keyof typeof TONS], linhas: Linha[], situacao: string, quando: string) => {
-    if (linhas.length === 0) return;
-    const colunas = () => {
-      folha.fonte(8, SUAVE);
-      doc.text("Material", MARGEM + 3, folha.y + 4.6);
-      doc.text(situacao, X_SITUACAO, folha.y + 4.6);
-      doc.text(quando, X_QUANDO, folha.y + 4.6);
-      folha.y += 6.5;
-    };
-    const cabecalho = (continua: boolean) => {
-      folha.faixa(continua ? `${titulo} (continuação)` : `${titulo} (${linhas.length})`, tom);
-      colunas();
-    };
-    folha.y += 6;
-    if (folha.y + 40 > FIM) folha.novaPagina();
-    cabecalho(false);
-    const porEquipe = new Map<string, Linha[]>();
-    for (const linha of linhas) porEquipe.set(linha.blitz.prefixo, [...(porEquipe.get(linha.blitz.prefixo) ?? []), linha]);
-    for (const [prefixo, daEquipe] of [...porEquipe].sort(([a], [b]) => a.localeCompare(b))) {
-      const nomeDaEquipe = (continua: boolean) => {
-        folha.preencher(MARGEM, folha.y, UTIL, 6.8, FAIXA);
-        folha.fonte(10, TINTA, "bold");
-        doc.text(`${prefixo}${continua ? " (continuação)" : ""}`, MARGEM + 3, folha.y + 4.8);
-        folha.fonte(8.5, SUAVE);
-        doc.text(plural(daEquipe.length, "item", "itens"), MARGEM + UTIL - 3, folha.y + 4.7, { align: "right" });
-        folha.y += 6.8;
-      };
-      daEquipe
-        .sort((a, b) => a.blitz.data.localeCompare(b.blitz.data) || a.achado.dono.localeCompare(b.achado.dono) || a.achado.descricao.localeCompare(b.achado.descricao))
-        .forEach(({ blitz, achado }, posicao) => {
-          folha.fonte(9.5);
-          const descricao = folha.quebrar(achado.descricao, X_SITUACAO - MARGEM - 7);
-          folha.fonte(8);
-          const origem = folha.quebrar(`Blitz de ${formatarData(blitz.data)}${achado.dono ? `, ${achado.dono}` : ""}`, X_SITUACAO - MARGEM - 7);
-          const dias = achado.resolvidaEm ? diasAteResolver(blitz, achado.resolvidaEm) : null;
-          const quem = achado.resolvidaEm
-            ? folha.quebrar(`${dias === null ? "" : `${textoDoPrazo(dias)}, `}${achado.resolvidaPor ? `por ${achado.resolvidaPor}` : ""}`.replace(/, $/, ""), MARGEM + UTIL - X_QUANDO - 2)
-            : [];
-          const altura = Math.max(descricao.length * 4.2 + origem.length * 3.6, 4.2 + quem.length * 3.6) + 4;
-          if (folha.y + altura + (posicao === 0 ? 6.8 : 0) > FIM) {
-            folha.novaPagina();
-            cabecalho(true);
-            nomeDaEquipe(posicao > 0);
-          } else if (posicao === 0) nomeDaEquipe(false);
-          else folha.linha();
-          const topo = folha.y + 4.8;
-          folha.fonte(9.5);
-          doc.text(descricao, MARGEM + 3, topo);
-          folha.fonte(8, SUAVE);
-          doc.text(origem, MARGEM + 3, topo + descricao.length * 4.2 - 0.2);
-          folha.etiqueta(
-            `${achado.status === "troca" ? "TROCA" : "FALTANTE"}${achado.quantidade > 1 ? ` ×${achado.quantidade}` : ""}`,
-            achado.status === "troca" ? TONS.atencao : TONS.falta,
-            X_SITUACAO,
-            folha.y + 1.4,
-            27,
-          );
-          if (achado.resolvidaEm) {
-            folha.fonte(9.5, TONS.ok.texto, "bold");
-            doc.text(formatarData(diaEmBrasilia(achado.resolvidaEm)), X_QUANDO, topo);
-            folha.fonte(8, SUAVE);
-            doc.text(quem, X_QUANDO, topo + 4);
-          } else {
-            const espera = Math.max(0, Math.round((Date.parse(diaEmBrasilia(new Date().toISOString())) - Date.parse(blitz.data.slice(0, 10))) / 86_400_000));
-            folha.fonte(9.5, achado.prioridade ? TONS.falta.texto : TINTA, achado.prioridade ? "bold" : "normal");
-            doc.text(`${plural(espera, "dia", "dias")}${achado.prioridade ? ", prioridade" : ""}`, X_QUANDO, topo);
-          }
-          folha.y += altura;
-        });
-    }
-    folha.linha();
+  const porEquipe = (linhas: Linha[]): GrupoDaTabela[] => {
+    const equipes = new Map<string, Linha[]>();
+    for (const linha of linhas) equipes.set(linha.blitz.prefixo, [...(equipes.get(linha.blitz.prefixo) ?? []), linha]);
+    return [...equipes]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([nome, daEquipe]) => ({
+        nome,
+        resumo: plural(daEquipe.length, "item", "itens"),
+        linhas: daEquipe
+          .sort((a, b) => a.blitz.data.localeCompare(b.blitz.data) || a.achado.dono.localeCompare(b.achado.dono) || a.achado.descricao.localeCompare(b.achado.descricao))
+          .map(({ blitz, achado }) => ({
+            nome: achado.descricao,
+            origem: `Blitz de ${formatarData(blitz.data)}${achado.dono ? `, ${achado.dono}` : ""}`,
+            situacao: etiquetaDaSituacao(achado.status, achado.quantidade),
+            quando: achado.resolvidaEm
+              ? { texto: formatarData(diaEmBrasilia(achado.resolvidaEm)), cor: TONS.ok.texto }
+              : {
+                  texto: `${plural(Math.max(0, diasEntre(blitz.data, hojeEmBrasilia())), "dia", "dias")}${achado.prioridade ? ", prioridade" : ""}`,
+                  cor: achado.prioridade ? TONS.falta.texto : undefined,
+                },
+            complemento: achado.resolvidaEm ? comoFoiResolvido(blitz.data, achado.resolvidaEm, achado.resolvidaPor) : undefined,
+          })),
+      }));
   };
-  tabela("Resolvidos", TONS.ok, resolvidas, "Estava em", "Resolvido em");
-  tabela("Em aberto", TONS.atencao, abertas, "Situação", "Em aberto há");
+  folha.tabela("Resolvidos", TONS.ok, { nome: "Material", situacao: "Estava em", quando: "Resolvido em" }, porEquipe(resolvidas));
+  folha.tabela("Em aberto", TONS.atencao, { nome: "Material", situacao: "Situação", quando: "Em aberto há" }, porEquipe(abertas));
 
   if (repetidas > 0) {
-    folha.y += 6;
-    folha.fonte(9, SUAVE);
-    const aviso = `${plural(repetidas, "item foi visto", "itens foram vistos")} de novo numa blitz mais nova da equipe e ${repetidas === 1 ? "conta" : "contam"} nela.`;
-    if (folha.y + 5 > FIM) folha.novaPagina();
-    doc.text(aviso, MARGEM, folha.y + 2);
     folha.y += 4;
+    folha.frase(`${plural(repetidas, "item foi visto", "itens foram vistos")} de novo numa blitz mais nova da equipe e ${repetidas === 1 ? "conta" : "contam"} nela.`);
   }
 
   if (conformes.length > 0) {
@@ -251,7 +178,7 @@ export async function gerarPdfDoPeriodo(blitzes: BlitzResumo[], periodo: string,
   }
 
   return folha.fechar(
-    `Relatório de resoluções, ${periodo}. Situação em ${formatarData(diaEmBrasilia(new Date().toISOString()))}`,
+    `Relatório de resoluções, ${periodo}. ${situacaoEm()}`,
     `Resolucoes-${parteDoNome(periodo)}.pdf`,
   );
 }

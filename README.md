@@ -115,6 +115,13 @@ A aba **Blitzes** é o registro das inspeções:
 - A **faixa** no topo mostra quantas blitz houve em cada dia do mês; clicar num dia mostra só ele. Com **Todas as datas** (`GET /api/blitz?mes=todos`), ela mostra os meses, e clicar abre os dias dele.
 - Filtros: Com pendência ou Em dia, busca por equipe, pessoa ou material, processo, EPI ou EPC e inspetor. Período, dia, filtros, ordem e a blitz aberta voltam como o usuário deixou ao recarregar a página.
 
+## PDFs do Controle
+
+Seguem os filtros da tela e separam **Faltantes**, **Trocar** e **Resolvidos** (`src/lib/pdfControle.ts`):
+
+- **Relatório em PDF**: tudo o que está na lista, com quantidade, valor e há quantos dias está em aberto. Organizado por equipe ou por material, conforme a lista: por material, serve de lista de separação ou de compra, com o total de unidades de cada um.
+- **PDF desta equipe** / **PDF deste material**: só o que está aberto à direita, com as fotos das trocas e as observações.
+
 ## Inspetor e fotos de evidência
 
 Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracteres) e de **1 a 3 fotos** tiradas no fim da inspeção, como evidência.
