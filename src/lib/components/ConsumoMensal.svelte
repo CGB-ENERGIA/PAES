@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { comUmaCasa, consumoNoMes, mesCurto, type ItemEstoque, type MesDeConsumo } from "../estoque";
+  import { consumoNoMes, mesCurto, textoDaMedia, type ItemEstoque, type MesDeConsumo } from "../estoque";
   import { numero } from "../format";
 
   interface Props {
@@ -42,7 +42,7 @@
     {#if leitura}
       <strong>{numero.format(leitura.total)}</strong> em {leitura.mes}{#if leitura.nota}<span>, {leitura.nota}</span>{/if}
     {:else}
-      <strong>{comUmaCasa(media)}</strong> por mês, na média de {posicoes.length} {posicoes.length === 1 ? "mês completo" : "meses completos"}
+      Em média, <strong>{textoDaMedia(media)}</strong> por mês, em {posicoes.length} {posicoes.length === 1 ? "mês completo" : "meses completos"}
     {/if}
   </figcaption>
 

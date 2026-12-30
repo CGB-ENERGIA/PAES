@@ -16,6 +16,7 @@
     NOME_DO_TIPO,
     nomeDaBase,
     textoDaDuracao,
+    textoDaMedia,
     TIPOS_ESTOQUE,
     type DadosEstoque,
     type ItemEstoque,
@@ -231,13 +232,13 @@
       <section aria-labelledby="titulo-bases">
         <h4 id="titulo-bases">Por base</h4>
         <table>
-          <thead><tr><th scope="col">Base</th><th scope="col">Em estoque</th><th scope="col">Consumo por mês</th><th scope="col">Dura</th></tr></thead>
+          <thead><tr><th scope="col">Base</th><th scope="col">Em estoque</th><th scope="col">Média por mês</th><th scope="col">Dura</th></tr></thead>
           <tbody>
             {#each bases as linha (linha.base)}
               <tr>
                 <th scope="row">{nomeDaBase(linha.base)}</th>
                 <td><strong>{numero.format(linha.tem)}</strong></td>
-                <td>{linha.consumo > 0 ? comUmaCasa(linha.consumo) : "—"}</td>
+                <td>{linha.consumo > 0 ? textoDaMedia(linha.consumo) : "—"}</td>
                 <td class:acabando={linha.dura !== null && linha.dura < 1}>{textoDaDuracao(linha.dura)}</td>
               </tr>
             {/each}

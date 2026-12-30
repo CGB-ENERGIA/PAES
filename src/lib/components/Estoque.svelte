@@ -5,7 +5,6 @@
     aComprar,
     BASES,
     basesEmFalta,
-    comUmaCasa,
     disponivel,
     duracao,
     emEstoque,
@@ -16,6 +15,7 @@
     nomeDaBase,
     situacaoDe,
     textoDaDuracao,
+    textoDaMedia,
     TIPOS_ESTOQUE,
     valorDaCompra,
     vistoDaBase,
@@ -298,7 +298,7 @@
                   <span class="quanto"><strong>{numero.format(l.tem)}</strong> <span class="suave">· mínimo {numero.format(l.item.minimo)}</span></span>
                   <NivelEstoque item={l.item} />
                 </span>
-                <span class="dura" class:suave={l.dura === null || l.dura >= 3} title={`Consumo médio de ${comUmaCasa(l.media)} por mês`}>
+                <span class="dura" class:suave={l.dura === null || l.dura >= 3} title={`Consumo médio de ${textoDaMedia(l.media)} por mês`}>
                   {#if l.dura}<span class="so-celular">Dura</span>{/if} {textoDaDuracao(l.dura)}
                 </span>
                 <span class="direita comprar">

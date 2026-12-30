@@ -196,6 +196,9 @@ export const minimoCalculado = (media: number, regras: Pick<Regras, "cobertura" 
 const umaCasa = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
 export const comUmaCasa = (valor: number) => umaCasa.format(valor);
 
+// Material não sai pela metade: a média aparece arredondada. As contas continuam com o valor exato.
+export const textoDaMedia = (media: number) => (media === 0 ? "0" : media < 1 ? "menos de 1" : umaCasa.format(Math.round(media)));
+
 // Quantos meses a quantidade dura no ritmo da média.
 export const duracao = (quantidade: number, media: number) => (media > 0 ? Math.max(0, quantidade) / media : null);
 
