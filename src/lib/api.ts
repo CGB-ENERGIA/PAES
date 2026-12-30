@@ -19,6 +19,7 @@ import type {
   ImportacaoBaixas,
   ListaContatos,
 } from "./tipos";
+import type { ConsumoDoMes, DadosEstoque, DadosItemEstoque, ImportacaoSaldo, OrigemMinimo, Regras } from "./estoque";
 import { encerrarSessaoLocal, type Usuario } from "./sessao.svelte";
 import { iniciarChamada, terminarChamada } from "./carregamento.svelte";
 
@@ -179,6 +180,20 @@ export const api = {
   redefinirSenha: (id: number, opcao: { senha: string } | { gerar: true }) =>
     requisitar<{ senha: string | null }>(`/api/usuarios/${id}/senha`, { method: "POST", body: JSON.stringify(opcao) }),
   excluirUsuario: (id: number) => requisitar<void>(`/api/usuarios/${id}`, { method: "DELETE" }),
+
+  // Estoque (só o proprietário). Toda alteração devolve o estoque já atualizado.
+  estoque: () => requisitar<DadosEstoque>("/api/estoque"),
+  criarItemEstoque: (dados: DadosItemEstoque & { codigo: number }) =>
+    requisitar<DadosEstoque>("/api/estoque/itens", { method: "POST", body: JSON.stringify(dados) }),
+  atualizarItemEstoque: (codigo: number, dados: DadosItemEstoque) =>
+    requisitar<DadosEstoque>(`/api/estoque/itens/${codigo}`, { method: "PUT", body: JSON.stringify(dados) }),
+  // `origens` só vai ao desfazer: devolve a cada item a origem que o mínimo tinha.
+  gravarMinimos: (regras: Regras, minimos: Record<number, number>, origens: Record<number, OrigemMinimo> = {}) =>
+    requisitar<DadosEstoque>("/api/estoque/minimos", { method: "PUT", body: JSON.stringify({ regras, minimos, origens }) }),
+  importarSaldoEstoque: (saldo: ImportacaoSaldo) =>
+    requisitar<DadosEstoque>("/api/estoque/saldo", { method: "POST", body: JSON.stringify(saldo) }),
+  importarConsumoEstoque: (meses: ConsumoDoMes[]) =>
+    requisitar<DadosEstoque>("/api/estoque/consumo", { method: "POST", body: JSON.stringify({ meses }) }),
 
   // Um mês (AAAA-MM) ou "todos".
   dashboard: (mes: string) => requisitar<Dashboard>(`/api/dashboard?mes=${mes}`),

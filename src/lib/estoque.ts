@@ -1,0 +1,154 @@
+// Estoque: os tipos e as contas, usados pelo painel e pelo servidor.
+
+// As bases do almoxarifado (SESMT) no GPM. GERAL é o estoque central.
+export const BASES = ["GERAL", "BCB", "STI", "PDT", "ITM", "PDS", "BDC"] as const;
+export type Base = (typeof BASES)[number];
+export const nomeDaBase = (base: Base) => (base === "GERAL" ? "Geral" : base);
+
+export const TIPOS_ESTOQUE = ["EPI", "EPC", "FERRAMENTA"] as const;
+export type TipoEstoque = (typeof TIPOS_ESTOQUE)[number];
+export const NOME_DO_TIPO: Record<TipoEstoque, string> = { EPI: "EPI", EPC: "EPC", FERRAMENTA: "Ferramenta" };
+
+export type PorBase<T> = Partial<Record<Base, T>>;
+export type OrigemMinimo = "planilha" | "calculado" | "manual";
+
+export interface Regras {
+  // Por quantos meses o mínimo precisa durar.
+  cobertura: number;
+  // Folga sobre a média, em %.
+  margem: number;
+  // Quantos dos últimos meses completos entram na média. Nulo: todos.
+  janela: number | null;
+}
+
+export interface DadosItemEstoque {
+  descricao: string;
+  totvs: string | null;
+  tipo: TipoEstoque;
+  preco: number;
+  minimo: number;
+  mobilizacao: number;
+  comprar: boolean;
+  observacao: string | null;
+  ativo: boolean;
+}
+
+export interface ItemEstoque extends DadosItemEstoque {
+  codigo: number;
+  minimoAnterior: number | null;
+  minimoOrigem: OrigemMinimo;
+  saldos: PorBase<number>;
+  // Uma posição por mês de `meses`.
+  consumo: PorBase<number[]>;
+}
+
+export interface MesDeConsumo {
+  mes: string;
+  ate: string;
+  linhas: number;
+  // Falso: as baixas do mês não chegam ao fim dele, então ele fica fora da média.
+  completo: boolean;
+}
+
+export interface SaldoLido {
+  codigo: number;
+  descricao: string;
+  tipo: TipoEstoque;
+  saldos: PorBase<number>;
+}
+
+export interface DadosEstoque {
+  // Falso enquanto a migração não roda.
+  noBanco: boolean;
+  itens: ItemEstoque[];
+  meses: MesDeConsumo[];
+  saldo: { referencia: string | null; importadoEm: string; importadoPor: string | null } | null;
+  regras: Regras;
+  // Têm saldo no GPM, mas não estão na lista acompanhada.
+  foraDaLista: { codigo: number; descricao: string; tipo: TipoEstoque; quantidade: number }[];
+}
+
+export interface ImportacaoSaldo {
+  arquivo: string;
+  referencia: string | null;
+  itens: SaldoLido[];
+}
+
+export interface ConsumoDoMes {
+  mes: string;
+  ate: string;
+  linhas: number;
+  dados: Record<string, PorBase<number>>;
+}
+
+// ---------- Contas ----------
+
+const somar = (valores: Iterable<number | undefined>) => {
+  let total = 0;
+  for (const valor of valores) total += valor ?? 0;
+  return total;
+};
+
+export const emEstoque = (item: ItemEstoque) => somar(Object.values(item.saldos));
+
+// O que está livre: o estoque menos o que foi reservado para equipes novas.
+export const disponivel = (item: ItemEstoque) => emEstoque(item) - item.mobilizacao;
+
+export const aComprar = (item: ItemEstoque) => (item.comprar ? Math.max(0, item.minimo - disponivel(item)) : 0);
+
+export const valorDaCompra = (item: ItemEstoque) => aComprar(item) * item.preco;
+
+export type Situacao = "zerado" | "abaixo" | "ok" | "fora";
+
+export function situacaoDe(item: ItemEstoque): Situacao {
+  if (!item.comprar) return "fora";
+  if (disponivel(item) >= item.minimo) return "ok";
+  return disponivel(item) <= 0 ? "zerado" : "abaixo";
+}
+
+// O mês conta como completo se a última baixa caiu nos quatro últimos dias dele (fim de semana e feriado não têm baixa).
+export function mesCompleto(mes: string, ate: string): boolean {
+  const [ano, numero] = mes.split("-").map(Number);
+  const ultimoDia = new Date(Date.UTC(ano, numero, 0)).getUTCDate();
+  return Number(ate.slice(8, 10)) > ultimoDia - 4;
+}
+
+// As posições, em `meses`, que entram na média.
+export function mesesDaMedia(meses: MesDeConsumo[], janela: number | null): number[] {
+  const completos = meses.flatMap((mes, indice) => (mes.completo ? [indice] : []));
+  return janela === null ? completos : completos.slice(-janela);
+}
+
+export const mediaDaBase = (item: ItemEstoque, base: Base, posicoes: number[]) =>
+  posicoes.length === 0 ? 0 : somar(posicoes.map((posicao) => item.consumo[base]?.[posicao])) / posicoes.length;
+
+export const mediaMensal = (item: ItemEstoque, posicoes: number[]) =>
+  somar((Object.keys(item.consumo) as Base[]).map((base) => mediaDaBase(item, base, posicoes)));
+
+export const consumoNoMes = (item: ItemEstoque, posicao: number) =>
+  somar(Object.values(item.consumo).map((meses) => meses?.[posicao]));
+
+// Média do mês, com a folga, vezes os meses de cobertura. Arredonda para cima, sem contar a sobra do ponto flutuante.
+export const minimoCalculado = (media: number, regras: Pick<Regras, "cobertura" | "margem">) =>
+  Math.ceil(Math.round(media * (1 + regras.margem / 100) * regras.cobertura * 1e6) / 1e6);
+
+// ---------- Textos ----------
+
+const umaCasa = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+export const comUmaCasa = (valor: number) => umaCasa.format(valor);
+
+// Quantos meses a quantidade dura no ritmo da média.
+export const duracao = (quantidade: number, media: number) => (media > 0 ? Math.max(0, quantidade) / media : null);
+
+export function textoDaDuracao(meses: number | null): string {
+  if (meses === null) return "Sem consumo";
+  if (meses === 0) return "Acabou";
+  if (meses < 1) return "Menos de 1 mês";
+  if (meses > 24) return "Mais de 2 anos";
+  const texto = comUmaCasa(meses);
+  return `${texto} ${texto === "1" ? "mês" : "meses"}`;
+}
+
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+// "2026-10" vira "out/2026".
+export const mesCurto = (mes: string) => `${MESES[Number(mes.slice(5)) - 1]}/${mes.slice(0, 4)}`;

@@ -58,11 +58,11 @@ A senha vem da variável `CEM_SENHA` ou, se ela não existir, da primeira linha 
 
 | Perfil | O que pode |
 | --- | --- |
-| Proprietário | Tudo, inclusive a página **Usuários**: criar usuários e definir o perfil (cargo) de cada um. Hoje são `italo.fontes@cgbengenharia.com.br` e `talison.sousa@cgbengenharia.com.br`, definidos por migração; a página não cria proprietários. |
+| Proprietário | Tudo, inclusive a página **Usuários** (criar usuários e definir o perfil de cada um) e a área de **Estoque**. Hoje são `italo.fontes@cgbengenharia.com.br` e `talison.sousa@cgbengenharia.com.br`, definidos por migração; a página não cria proprietários. |
 | Administrador | Todas as funcionalidades do sistema, menos a página Usuários: equipes, colaboradores, importações, exclusão de blitz (com as fotos dela) e resolução de pendências. |
 | Usuário | Só consulta: vê Dashboard, Blitzes, Controle, Materiais e Equipes, e exporta planilhas, sem alterar nada. |
 
-O servidor impõe os perfis em toda rota: quem só consulta recebe 403 em qualquer alteração, e só o proprietário acessa `/api/usuarios`. Esconder botões e abas no painel é conforto, não proteção.
+O servidor impõe os perfis em toda rota: quem só consulta recebe 403 em qualquer alteração, e só o proprietário acessa `/api/usuarios` e `/api/estoque`. Esconder botões e abas no painel é conforto, não proteção.
 
 As colunas vêm de duas migrações, nesta ordem: `20261107100000_usuarios_perfil.sql` (admin, ativo) e `20261107120000_usuarios_proprietario.sql` (proprietario). Para tornar outra pessoa proprietária, rode no SQL Editor `20261116100000_usuarios_proprietario_talison.sql` (Talison Sousa), ou copie o `update` dela trocando o login. Enquanto elas não rodam, o login continua funcionando como antes: sem as colunas, todos entram como administrador; só com a primeira, quem era admin ainda abre a página Usuários.
 
@@ -140,6 +140,22 @@ Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracte
 - Funciona sem conexão: a blitz e as fotos ficam juntas na fila do celular (IndexedDB) e sobem na ordem certa, fotos primeiro, quando a conexão volta. A lista de pendentes mostra "Inspetor X · N fotos".
 - Blitz anteriores à exigência aparecem no histórico como "sem fotos".
 - Precisa da migração `supabase/migrations/20261111100000_inspetor_fotos.sql` (colunas `blitzes.inspetor` e `blitzes.fotos` e o bucket `evidencias`). Enquanto ela não roda, a blitz nova é recusada com a instrução de rodar a migração, e o app de campo a mantém na fila.
+
+## Estoque (só o proprietário)
+
+A seta ao lado das abas troca o painel para a área de **Estoque**, que substitui a planilha "Relatório de estoque mínimo". Ela tem duas abas:
+
+- **Estoque**: cada material com o que há, o mínimo, quanto tempo dura e quanto comprar. As quatro situações no topo (zerado, abaixo do mínimo, no mínimo ou acima, não comprar) filtram a lista. A ficha mostra o saldo e o consumo por base, o consumo mês a mês, e edita mínimo, preço, reserva para equipes novas, código TOTVS e se o material entra na compra.
+- **Compras**: o que falta para chegar ao mínimo, por tipo, com o código TOTVS. Sai em Excel (`src/lib/listaDeCompras.ts`) e em PDF (`src/lib/pdfCompras.ts`).
+
+As contas ficam em `src/lib/estoque.ts`: comprar = mínimo - (saldo - reservado). O mínimo de cada material é um valor gravado e só muda quando alguém edita ou confirma **Recalcular mínimos** (média mensal, mais a folga, vezes os meses de cobertura), que mostra o efeito na compra antes de gravar e pode ser desfeito.
+
+**Atualizar dados** lê os dois relatórios do GPM no navegador (`src/lib/planilhaEstoque.ts`, num worker) e reconhece cada um pelas colunas:
+
+- **Saldo**: `BASE`, `CODIGO`, `TIPO`, `MATERIAL`, `QTD DISPONIVEL` e `ULTIMA SAIDA`. Cada importação fica guardada; vale a mais recente.
+- **Baixas**: `estoque_origem`, `data_baixa`, `cod_mater` e `Qtd`. São somadas por mês, material e base de onde saíram. Reimportar um mês troca o mês inteiro, e um mês cujas baixas não chegam ao fim dele fica fora da média.
+
+Precisa da migração `supabase/migrations/20261230100000_estoque.sql`. Enquanto ela não roda, a área só mostra o aviso.
 
 ## Dashboard
 

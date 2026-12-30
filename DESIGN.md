@@ -100,6 +100,9 @@ Cantos de 4px nas etiquetas, 6px nos painéis e campos. Ilhó da etiqueta é uma
 - **Planilha de equipes**: exportar e importar na aba Equipes. Importar cria e atualiza por prefixo e nunca remove; erros de linha viram um aviso só.
 - **Conclusão da inspeção** (`TelaEnvio`): tela cheia. A cor do resultado (verde, âmbar ou vermelho) cobre só o topo e desce por trás do título. Avisar no WhatsApp é a única ação em verde; depois de aberta a mensagem, a ação principal passa a ser a próxima inspeção.
 - **PDF do checklist**: sempre claro, com o símbolo oficial, um filete vinho sob o cabeçalho e as etiquetas de situação nas cores do tema claro.
+- **Seta de área**: ao lado das abas, só para o proprietário. Troca as abas da barra pelas do estoque; no estoque fica à esquerda e volta.
+- **Nível de estoque** (`NivelEstoque`): barra com o traço do mínimo sempre no mesmo lugar, para comparar um material com outro. Vermelho = zerado, âmbar = abaixo do mínimo, verde = no mínimo ou acima, cinza = fora da compra. Sempre com o número ao lado.
+- **Faixa de situações do estoque**: a largura de cada parte é a fatia dela no total, e cada parte é um filtro.
 - **Ícone de tema**: `IconeTema` é o único ícone de tema, usado no cabeçalho e no login.
 
 ## Do's and Don'ts

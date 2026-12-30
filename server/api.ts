@@ -68,6 +68,14 @@ import {
 
 import { montarAviso } from "./aviso";
 import { listarContatos, salvarContato } from "./contatos";
+import {
+  atualizarItemEstoque,
+  criarItemEstoque,
+  gravarMinimos,
+  importarConsumo,
+  importarSaldo,
+  obterEstoque,
+} from "./estoque";
 
 export { ErroValidacao };
 
@@ -2378,6 +2386,22 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
         if (metodo === "DELETE") return excluirUsuario(id, usuario);
       }
     }
+  }
+
+  // Estoque: só o proprietário. A conferência é do servidor; esconder a seta no painel não basta.
+  if (caminho === "/api/estoque" || caminho.startsWith("/api/estoque/")) {
+    if (!usuario.proprietario) throw new ErroValidacao("Acesso restrito ao proprietário.", 403);
+    if (metodo === "GET" && caminho === "/api/estoque") return resposta(await obterEstoque());
+    // Toda alteração devolve o estoque inteiro, para a tela não ficar com contas de antes.
+    const matchItemEstoque = caminho.match(/^\/api\/estoque\/itens\/(\d+)$/);
+    if (metodo === "POST" && caminho === "/api/estoque/itens") await criarItemEstoque(await lerJson(req), usuario.nome);
+    else if (metodo === "PUT" && matchItemEstoque) {
+      await atualizarItemEstoque(Number(matchItemEstoque[1]), await lerJson(req), usuario.nome);
+    } else if (metodo === "PUT" && caminho === "/api/estoque/minimos") await gravarMinimos(await lerJson(req), usuario.nome);
+    else if (metodo === "POST" && caminho === "/api/estoque/saldo") await importarSaldo(await lerJson(req), usuario.nome);
+    else if (metodo === "POST" && caminho === "/api/estoque/consumo") await importarConsumo(await lerJson(req), usuario.nome);
+    else throw new ErroValidacao("Rota não encontrada.", 404);
+    return resposta(await obterEstoque());
   }
 
   // Catálogo de materiais: qualquer usuário lê; só administrador altera (a regra de consulta acima já barra os outros).

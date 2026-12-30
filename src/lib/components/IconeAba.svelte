@@ -1,6 +1,6 @@
 <script lang="ts">
   interface Props {
-    nome: "dashboard" | "blitzes" | "controle" | "materiais" | "equipes" | "usuarios";
+    nome: "dashboard" | "blitzes" | "controle" | "materiais" | "equipes" | "usuarios" | "estoque" | "compras";
   }
 
   let { nome }: Props = $props();
@@ -33,6 +33,15 @@
     <circle cx="9" cy="8.2" r="3.4" />
     <path d="M2.8 19.5a6.2 6.2 0 0 1 12.4 0" />
     <path d="M15.8 5.1a3.4 3.4 0 0 1 0 6.2M18 14.3a6.2 6.2 0 0 1 3.2 5.2" />
+  {:else if nome === "estoque"}
+    <!-- Caixa -->
+    <path d="M12 3 3.8 7.4v9.2L12 21l8.2-4.4V7.4z" />
+    <path d="M3.8 7.4 12 11.8l8.2-4.4M12 11.8V21M7.9 5.2l8.2 4.4" />
+  {:else if nome === "compras"}
+    <!-- Carrinho -->
+    <path d="M2.8 4h2.6l2.3 11.2h10.2L20.4 7H6.1" />
+    <circle cx="9" cy="19.3" r="1.5" />
+    <circle cx="16.8" cy="19.3" r="1.5" />
   {:else}
     <!-- Crachá -->
     <rect x="3" y="5" width="18" height="14.5" rx="2.2" />

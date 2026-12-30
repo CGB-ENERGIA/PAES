@@ -7,6 +7,8 @@
   import Equipes from "./lib/components/Equipes.svelte";
   import Usuarios from "./lib/components/Usuarios.svelte";
   import Controle from "./lib/components/Controle.svelte";
+  import Estoque from "./lib/components/Estoque.svelte";
+  import Compras from "./lib/components/Compras.svelte";
   import BarraCarregando from "./lib/components/BarraCarregando.svelte";
   import Avisos from "./lib/components/Avisos.svelte";
   import Login from "./lib/components/Login.svelte";
@@ -20,11 +22,12 @@
   import { definirUsuario, encerrarSessaoLocal, lerUsuarioGuardado, sessao } from "./lib/sessao.svelte";
   import { alternarTema, tema } from "./lib/tema.svelte";
   import { guardarEstado, lerEstado } from "./lib/estado";
+  import { estoque } from "./lib/estoque.svelte";
   import type { AlvoControle } from "./lib/tipos";
   import { carregarGrupos } from "./lib/grupos.svelte";
   import { carregarPrioridade, prioridade } from "./lib/prioridade.svelte";
 
-  type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios";
+  type Aba = "materiais" | "blitzes" | "dashboard" | "equipes" | "controle" | "usuarios" | "estoque" | "compras";
 
   // No celular, a barra de abas usa o rótulo curto.
   const abasComuns: { id: Aba; rotulo: string; curto: string }[] = [
@@ -35,11 +38,28 @@
     { id: "equipes", rotulo: "Equipes", curto: "Equipes" },
   ];
 
+  // O painel tem duas áreas, e a seta da barra troca de uma para a outra. A do estoque é só do proprietário.
+  type Area = "blitz" | "estoque";
+  const abasDoEstoque: typeof abasComuns = [
+    { id: "estoque", rotulo: "Estoque", curto: "Estoque" },
+    { id: "compras", rotulo: "Compras", curto: "Compras" },
+  ];
+  const areaDe = (id: Aba): Area => (abasDoEstoque.some((item) => item.id === id) ? "estoque" : "blitz");
+  const soDoProprietario = (id: Aba) => id === "usuarios" || areaDe(id) === "estoque";
+
+  // A blitz de campo é registrada no app de campo (/campo/). Este painel é de consulta e gestão: abre no dashboard,
+  // ou na aba onde o usuário estava quando a página foi recarregada.
+  const abasValidas: Aba[] = ["materiais", "blitzes", "dashboard", "equipes", "controle", "usuarios", "estoque", "compras"];
+  const abaSalva = lerEstado("aba", { aba: "dashboard" as string });
+  let aba = $state<Aba>(abasValidas.includes(abaSalva.aba as Aba) ? (abaSalva.aba as Aba) : "dashboard");
+
   // A aba Usuários só existe para o proprietário. O servidor também recusa quem não for.
   const abas = $derived(
-    sessao.usuario?.proprietario
-      ? [...abasComuns, { id: "usuarios" as Aba, rotulo: "Usuários", curto: "Usuários" }]
-      : abasComuns,
+    areaDe(aba) === "estoque"
+      ? abasDoEstoque
+      : sessao.usuario?.proprietario
+        ? [...abasComuns, { id: "usuarios" as Aba, rotulo: "Usuários", curto: "Usuários" }]
+        : abasComuns,
   );
 
   // Setas esquerda e direita trocam de aba, como em qualquer barra de abas.
@@ -54,11 +74,16 @@
     document.getElementById(`aba-${aba}`)?.focus();
   }
 
-  // A blitz de campo é registrada no app de campo (/campo/). Este painel é de consulta e gestão: abre no dashboard,
-  // ou na aba onde o usuário estava quando a página foi recarregada.
-  const abasValidas: Aba[] = ["materiais", "blitzes", "dashboard", "equipes", "controle", "usuarios"];
-  const abaSalva = lerEstado("aba", { aba: "dashboard" as string });
-  let aba = $state<Aba>(abasValidas.includes(abaSalva.aba as Aba) ? (abaSalva.aba as Aba) : "dashboard");
+  const area = $derived(areaDe(aba));
+
+  // A seta volta para a aba em que cada área estava.
+  const ultimaAba = lerEstado("areas", { blitz: "dashboard" as string, estoque: "estoque" as string });
+
+  function trocarArea() {
+    const outra: Area = area === "estoque" ? "blitz" : "estoque";
+    const destino = ultimaAba[outra] as Aba;
+    irPara(abasValidas.includes(destino) && areaDe(destino) === outra ? destino : outra === "estoque" ? "estoque" : "dashboard");
+  }
 
   // Posição de rolagem de cada aba. Ao recarregar, a página volta para a rolagem da aba atual.
   const rolagens = lerEstado("rolagem", {
@@ -68,6 +93,8 @@
     materiais: 0,
     equipes: 0,
     usuarios: 0,
+    estoque: 0,
+    compras: 0,
   });
   let rolagemRestaurada = false;
   // Cancela a restauração em curso. Enquanto existir, a rolagem não é gravada, para não salvar valores intermediários.
@@ -158,10 +185,10 @@
     };
   });
 
-  // Ao entrar, volta à aba e à rolagem em que o usuário estava. Só a aba de proprietário exige o perfil.
+  // Ao entrar, volta à aba e à rolagem em que o usuário estava. Só as abas de proprietário exigem o perfil.
   $effect(() => {
     if (sessao.estado !== "entrou") return;
-    if (aba === "usuarios" && !sessao.usuario?.proprietario) aba = "dashboard";
+    if (soDoProprietario(aba) && !sessao.usuario?.proprietario) aba = "dashboard";
     if (!rolagemRestaurada) {
       rolagemRestaurada = true;
       restaurarRolagem(rolagens[aba]);
@@ -174,6 +201,8 @@
 
   $effect(() => {
     guardarEstado("aba", { aba });
+    ultimaAba[area] = aba;
+    guardarEstado("areas", ultimaAba);
   });
 
   async function sair() {
@@ -181,6 +210,7 @@
       await api.sair();
     } finally {
       await limparDadosGuardados();
+      estoque.limpar();
       encerrarSessaoLocal();
     }
   }
@@ -188,7 +218,8 @@
   // Os painéis ficam montados para preservar o formulário ao trocar de aba.
   // Cada troca desliza na direção da aba nova, e o indicador acompanha a aba ativa.
   $effect(() => {
-    const posicao = abas.findIndex((item) => item.id === aba);
+    // A área do estoque fica à direita da outra.
+    const posicao = abas.findIndex((item) => item.id === aba) + (area === "estoque" ? 100 : 0);
     const painel = document.querySelector<HTMLElement>(`[data-aba="${aba}"]`);
     if (painel && !primeiraPintura) {
       deslizarPainel(painel, posicao >= posicaoAnterior ? 1 : -1);
@@ -213,7 +244,8 @@
   let abaIndicada: Aba | null = null;
 
   $effect(() => {
-    const animado = abaIndicada !== null && abaIndicada !== aba;
+    // Ao trocar de área as abas são outras: o realce já aparece no lugar.
+    const animado = abaIndicada !== null && abaIndicada !== aba && areaDe(abaIndicada) === area;
     abaIndicada = aba;
     moverIndicador(animado);
   });
@@ -238,6 +270,20 @@
   </button>
 {/snippet}
 
+{#snippet setaDeArea()}
+  <button
+    type="button"
+    class="trocar-area"
+    onclick={trocarArea}
+    aria-label={area === "estoque" ? "Voltar às blitzes" : "Ir para o estoque"}
+    title={area === "estoque" ? "Voltar às blitzes" : "Ir para o estoque"}
+  >
+    <svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d={area === "estoque" ? "M12.5 4.5 7 10l5.5 5.5" : "M7.5 4.5 13 10l-5.5 5.5"} />
+    </svg>
+  </button>
+{/snippet}
+
 {#if sessao.estado === "carregando"}
   <div class="carregando" aria-busy="true" aria-label="Carregando"></div>
 {:else if sessao.estado === "saiu"}
@@ -254,29 +300,32 @@
         <span class="marca-nome">Programa de Acompanhamento de Equipamento de Segurança</span>
       </div>
 
-      <div class="abas" role="tablist" aria-label="Seções" bind:this={listaAbas}>
-        <span class="indicador" bind:this={indicador} aria-hidden="true"></span>
-        {#each abas as item (item.id)}
-          <button
-            type="button"
-            role="tab"
-            id={`aba-${item.id}`}
-            aria-controls={`painel-${item.id}`}
-            class="aba"
-            class:ativa={aba === item.id}
-            aria-selected={aba === item.id}
-            tabindex={aba === item.id ? 0 : -1}
-            onclick={() => irPara(item.id)}
-            onkeydown={navegarAbas}
-          >
-            <IconeAba nome={item.id} />
-            {#if item.id === "controle" && (prioridade.alerta?.itens ?? 0) > 0}
-              <span class="sinal" title={`${prioridade.alerta?.itens} de prioridade em aberto`}><SinalPrioridade /></span>
-            {/if}
-            <span class="rotulo-longo">{item.rotulo}</span>
-            <span class="rotulo-curto">{item.curto}</span>
-          </button>
-        {/each}
+      <div class="navegacao" class:com-seta={sessao.usuario?.proprietario} class:no-estoque={area === "estoque"}>
+        {#if sessao.usuario?.proprietario}{@render setaDeArea()}{/if}
+        <div class="abas" role="tablist" aria-label={area === "estoque" ? "Seções do estoque" : "Seções"} bind:this={listaAbas}>
+          <span class="indicador" bind:this={indicador} aria-hidden="true"></span>
+          {#each abas as item (item.id)}
+            <button
+              type="button"
+              role="tab"
+              id={`aba-${item.id}`}
+              aria-controls={`painel-${item.id}`}
+              class="aba"
+              class:ativa={aba === item.id}
+              aria-selected={aba === item.id}
+              tabindex={aba === item.id ? 0 : -1}
+              onclick={() => irPara(item.id)}
+              onkeydown={navegarAbas}
+            >
+              <IconeAba nome={item.id} />
+              {#if item.id === "controle" && (prioridade.alerta?.itens ?? 0) > 0}
+                <span class="sinal" title={`${prioridade.alerta?.itens} de prioridade em aberto`}><SinalPrioridade /></span>
+              {/if}
+              <span class="rotulo-longo">{item.rotulo}</span>
+              <span class="rotulo-curto">{item.curto}</span>
+            </button>
+          {/each}
+        </div>
       </div>
 
       <div class="comandos">
@@ -305,6 +354,12 @@
     {#if sessao.usuario?.proprietario}
       <div data-aba="usuarios" id="painel-usuarios" role="tabpanel" aria-labelledby="aba-usuarios" class:oculto={aba !== "usuarios"}>
         <Usuarios ativo={aba === "usuarios"} />
+      </div>
+      <div data-aba="estoque" id="painel-estoque" role="tabpanel" aria-labelledby="aba-estoque" class:oculto={aba !== "estoque"}>
+        <Estoque ativo={aba === "estoque"} />
+      </div>
+      <div data-aba="compras" id="painel-compras" role="tabpanel" aria-labelledby="aba-compras" class:oculto={aba !== "compras"}>
+        <Compras ativo={aba === "compras"} />
       </div>
     {/if}
   </main>
@@ -445,6 +500,76 @@
     pointer-events: none;
   }
 
+  /* Abas e, para o proprietário, a seta que troca de área: à direita nas blitzes, à esquerda no estoque. */
+  .navegacao {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .navegacao:not(.no-estoque) .trocar-area {
+    order: 1;
+  }
+
+  /* Do outro lado das abas fica o mesmo espaço da seta, para elas continuarem no centro */
+  .com-seta::after {
+    content: "";
+    order: -1;
+    width: 44px;
+  }
+
+  .com-seta.no-estoque::after {
+    order: 1;
+  }
+
+  .no-estoque .aba {
+    animation: chegar-aba 420ms var(--ease-saida) backwards;
+  }
+
+  .no-estoque .aba + .aba {
+    animation-delay: 50ms;
+  }
+
+  @keyframes chegar-aba {
+    from {
+      transform: translateX(28px);
+      opacity: 0;
+    }
+  }
+
+  .trocar-area {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 12px;
+    color: var(--topo-destaque);
+    transition: background-color 160ms ease, transform 260ms var(--ease-saida);
+  }
+
+  .trocar-area svg {
+    width: 22px;
+    height: 22px;
+    transition: transform 260ms var(--ease-saida);
+  }
+
+  .trocar-area:hover {
+    background: var(--topo-realce);
+  }
+
+  .trocar-area:hover svg {
+    transform: translateX(3px);
+  }
+
+  .no-estoque .trocar-area:hover svg {
+    transform: translateX(-3px);
+  }
+
   .alternar-tema {
     display: grid;
     place-items: center;
@@ -506,8 +631,12 @@
       gap: 12px;
     }
 
-    .abas {
+    .navegacao {
       justify-self: center;
+    }
+
+    .com-seta::after {
+      display: none;
     }
 
     .aba {
@@ -526,20 +655,32 @@
     }
 
     .aba {
-      padding: 0 6px;
+      padding: 0 5px;
       font-size: 0.88rem;
+    }
+
+    .navegacao {
+      gap: 0;
+    }
+
+    .trocar-area {
+      width: 36px;
     }
   }
 
   @media (max-width: 640px) {
     /* Cabeçalho em uma linha: marca à esquerda, tema e conta à direita. */
     .topo-interno {
-      grid-template-columns: 1fr auto;
+      grid-template-columns: 1fr auto auto;
       padding: 0 12px;
     }
 
     .marca {
       gap: 10px;
+    }
+
+    .trocar-area {
+      width: 44px;
     }
 
     .marca-sigla {
