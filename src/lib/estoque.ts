@@ -38,6 +38,8 @@ export interface ItemEstoque extends DadosItemEstoque {
   minimoAnterior: number | null;
   minimoOrigem: OrigemMinimo;
   saldos: PorBase<number>;
+  // Já pedido e ainda não recebido.
+  aCaminho: number;
   // Uma posição por mês de `meses`.
   consumo: PorBase<number[]>;
 }
@@ -57,6 +59,35 @@ export interface SaldoLido {
   saldos: PorBase<number>;
 }
 
+// Um material de um pedido que ainda não chegou por inteiro.
+export interface PedidoAberto {
+  id: number;
+  // Os materiais marcados juntos têm o mesmo lote.
+  lote: string;
+  codigo: number;
+  descricao: string;
+  preco: number;
+  quantidade: number;
+  chegou: number;
+  pedidoEm: string;
+  numero: string | null;
+  // Estoque do material no dia do pedido.
+  saldo: number;
+}
+
+export interface NovoPedido {
+  numero: string | null;
+  pedidoEm: string;
+  itens: { codigo: number; quantidade: number }[];
+}
+
+// `chegou` é o total recebido até agora. Encerrar sem ter chegado tudo cancela o resto.
+export interface AndamentoDoPedido {
+  id: number;
+  chegou: number;
+  encerrar: boolean;
+}
+
 export interface DadosEstoque {
   // Falso enquanto a migração não roda.
   noBanco: boolean;
@@ -64,6 +95,8 @@ export interface DadosEstoque {
   meses: MesDeConsumo[];
   saldo: { referencia: string | null; importadoEm: string; importadoPor: string | null } | null;
   regras: Regras;
+  // Nulo enquanto a migração dos pedidos não roda.
+  pedidos: PedidoAberto[] | null;
   // Têm saldo no GPM, mas não estão na lista acompanhada.
   foraDaLista: { codigo: number; descricao: string; tipo: TipoEstoque; quantidade: number }[];
 }
@@ -94,7 +127,8 @@ export const emEstoque = (item: ItemEstoque) => somar(Object.values(item.saldos)
 // O que está livre: o estoque menos o que foi reservado para equipes novas.
 export const disponivel = (item: ItemEstoque) => emEstoque(item) - item.mobilizacao;
 
-export const aComprar = (item: ItemEstoque) => (item.comprar ? Math.max(0, item.minimo - disponivel(item)) : 0);
+// O que falta para o mínimo, sem contar o que já foi pedido.
+export const aComprar = (item: ItemEstoque) => (item.comprar ? Math.max(0, item.minimo - disponivel(item) - item.aCaminho) : 0);
 
 export const valorDaCompra = (item: ItemEstoque) => aComprar(item) * item.preco;
 
@@ -142,6 +176,7 @@ export function vistoDaBase(item: ItemEstoque, base: Base, posicoes: number[]): 
     consumo: { [base]: item.consumo[base] ?? [] },
     minimo: Math.ceil(Math.round(item.minimo * parte * 1e6) / 1e6),
     mobilizacao: 0,
+    aCaminho: 0,
   };
 }
 

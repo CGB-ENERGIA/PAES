@@ -69,12 +69,14 @@ import {
 import { montarAviso } from "./aviso";
 import { listarContatos, salvarContato } from "./contatos";
 import {
+  andarPedidos,
   atualizarItemEstoque,
   criarItemEstoque,
   gravarMinimos,
   importarConsumo,
   importarSaldo,
   obterEstoque,
+  registrarPedido,
 } from "./estoque";
 
 export { ErroValidacao };
@@ -2400,6 +2402,8 @@ export async function tratarApi(req: Request, url: URL): Promise<Response> {
     } else if (metodo === "PUT" && caminho === "/api/estoque/minimos") await gravarMinimos(await lerJson(req), usuario.nome);
     else if (metodo === "POST" && caminho === "/api/estoque/saldo") await importarSaldo(await lerJson(req), usuario.nome);
     else if (metodo === "POST" && caminho === "/api/estoque/consumo") await importarConsumo(await lerJson(req), usuario.nome);
+    else if (metodo === "POST" && caminho === "/api/estoque/pedidos") await registrarPedido(await lerJson(req), usuario.nome);
+    else if (metodo === "PUT" && caminho === "/api/estoque/pedidos") await andarPedidos(await lerJson(req));
     else throw new ErroValidacao("Rota não encontrada.", 404);
     return resposta(await obterEstoque());
   }

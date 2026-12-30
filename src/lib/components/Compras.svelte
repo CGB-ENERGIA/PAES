@@ -2,10 +2,13 @@
   import { baixarPdf, baixarPlanilha } from "../baixarPdf";
   import { aComprar, disponivel, valorDaCompra } from "../estoque";
   import { estoque } from "../estoque.svelte";
+  import { guardarEstado, lerEstado } from "../estado";
   import { dataHoje, formatarData, moeda, normalizarTexto, numero } from "../format";
   import { gerarPlanilhaDeCompras, montarCompra, NOME_DO_GRUPO } from "../listaDeCompras";
   import Carregando from "./Carregando.svelte";
   import FichaEstoque from "./FichaEstoque.svelte";
+  import MarcarPedido from "./MarcarPedido.svelte";
+  import PedidosACaminho from "./PedidosACaminho.svelte";
 
   interface Props {
     ativo: boolean;
@@ -26,6 +29,14 @@
   const semTotvs = $derived(itens.filter((item) => !item.totvs).length);
   const semPreco = $derived(itens.filter((item) => item.preco <= 0).length);
   const diaDoSaldo = $derived(dados?.saldo ? (dados.saldo.referencia ?? dados.saldo.importadoEm.slice(0, 10)) : null);
+
+  // Nulo enquanto a migração dos pedidos não roda: aí a página é só a lista de compras.
+  const pedidos = $derived(dados?.pedidos ?? null);
+  const valorACaminho = $derived((pedidos ?? []).reduce((soma, p) => soma + (p.quantidade - p.chegou) * p.preco, 0));
+  let vista = $state(lerEstado("compras", { vista: "comprar" }).vista === "caminho" ? "caminho" : "comprar");
+  const noCaminho = $derived(pedidos !== null && vista === "caminho");
+  $effect(() => guardarEstado("compras", { vista }));
+  let marcando = $state(false);
 
   let busca = $state("");
   const palavras = $derived(normalizarTexto(busca).split(/\s+/).filter(Boolean));
@@ -64,13 +75,19 @@
         <p>
           <strong>{moeda.format(total)}</strong> em {plural(itens.length, "material", "materiais")} e {plural(unidades, "unidade", "unidades")}, o que
           falta para chegar ao mínimo{diaDoSaldo ? ` com o saldo de ${formatarData(diaDoSaldo)}` : ""}.
+          {#if valorACaminho > 0}Mais <strong>{moeda.format(valorACaminho)}</strong> já a caminho.{/if}
         </p>
+      {:else if valorACaminho > 0}
+        <p>Nada mais para comprar. <strong>{moeda.format(valorACaminho)}</strong> a caminho.</p>
       {/if}
     </div>
-    {#if itens.length > 0}
+    {#if itens.length > 0 && !noCaminho}
       <div class="barra-acoes">
         <button type="button" class="botao-secundario" disabled={gerando || achados === 0} onclick={emPdf}>{buscando ? "PDF da busca" : "Lista em PDF"}</button>
-        <button type="button" class="botao" disabled={gerando || achados === 0} onclick={emExcel}>{buscando ? "Excel da busca" : "Baixar em Excel"}</button>
+        <button type="button" class={pedidos ? "botao-secundario" : "botao"} disabled={gerando || achados === 0} onclick={emExcel}>{buscando ? "Excel da busca" : "Baixar em Excel"}</button>
+        {#if pedidos}
+          <button type="button" class="botao" disabled={achados === 0} onclick={() => (marcando = true)}>Marcar como pedido</button>
+        {/if}
       </div>
     {/if}
   </header>
@@ -86,60 +103,82 @@
     <p class="mensagem mensagem-erro" role="alert">
       O estoque ainda não está ativo no banco. Rode a migração 20261230100000_estoque.sql no Supabase e recarregue a página.
     </p>
-  {:else if itens.length === 0}
-    <div class="vazio cartao"><p>{dados.itens.length === 0 ? "Nenhum material na lista do estoque ainda." : "Nada para comprar: todos os materiais estão no mínimo ou acima."}</p></div>
   {:else}
-    {#if semTotvs > 0 || semPreco > 0}
-      <p class="aviso">
-        {[semTotvs > 0 ? `${plural(semTotvs, "material está", "materiais estão")} sem código TOTVS` : "", semPreco > 0 ? `${plural(semPreco, "está", "estão")} sem preço` : ""].filter(Boolean).join(" e ")}. Abra o material para completar.
-      </p>
+    {#if pedidos}
+      <div class="alternador vistas" role="group" aria-label="O que mostrar">
+        <button type="button" aria-pressed={!noCaminho} onclick={() => (vista = "comprar")}>A comprar <span class="conta">{numero.format(itens.length)}</span></button>
+        <button type="button" aria-pressed={noCaminho} onclick={() => (vista = "caminho")}>A caminho <span class="conta">{numero.format(pedidos.length)}</span></button>
+      </div>
     {/if}
-    <div class="linha-busca">
-      <input class="busca" type="search" bind:value={busca} placeholder="Buscar na lista" aria-label="Buscar na lista de compras" />
-      {#if buscando && achados > 0}
-        <p role="status">
-          Mostrando {numero.format(achados)} de {numero.format(itens.length)}, <strong>{moeda.format(valorAchado)}</strong>. O Excel e o PDF saem só com
-          {achados === 1 ? "ele" : "eles"}.
-          <button type="button" class="botao-texto" onclick={() => (busca = "")}>Limpar busca</button>
+    {#if pedidos && noCaminho}
+      <PedidosACaminho {dados} {pedidos} />
+    {:else if itens.length === 0}
+      <div class="vazio cartao">
+        <p>
+          {dados.itens.length === 0
+            ? "Nenhum material na lista do estoque ainda."
+            : pedidos && pedidos.length > 0
+              ? "Nada mais para comprar: o que falta já está a caminho."
+              : "Nada para comprar: todos os materiais estão no mínimo ou acima."}
+        </p>
+      </div>
+    {:else}
+      {#if semTotvs > 0 || semPreco > 0}
+        <p class="aviso">
+          {[semTotvs > 0 ? `${plural(semTotvs, "material está", "materiais estão")} sem código TOTVS` : "", semPreco > 0 ? `${plural(semPreco, "está", "estão")} sem preço` : ""].filter(Boolean).join(" e ")}. Abra o material para completar.
         </p>
       {/if}
-    </div>
+      <div class="linha-busca">
+        <input class="busca" type="search" bind:value={busca} placeholder="Buscar na lista" aria-label="Buscar na lista de compras" />
+        {#if buscando && achados > 0}
+          <p role="status">
+            Mostrando {numero.format(achados)} de {numero.format(itens.length)}, <strong>{moeda.format(valorAchado)}</strong>. O Excel e o PDF saem só com
+            {achados === 1 ? "ele" : "eles"}.
+            <button type="button" class="botao-texto" onclick={() => (busca = "")}>Limpar busca</button>
+          </p>
+        {/if}
+      </div>
 
-    {#if visiveis.length === 0}
-      <div class="vazio cartao"><p>Nada na lista com "{busca.trim()}".</p></div>
+      {#if visiveis.length === 0}
+        <div class="vazio cartao"><p>Nada na lista com "{busca.trim()}".</p></div>
+      {/if}
+      {#each visiveis as grupo (grupo.tipo)}
+        <section class="cartao" aria-labelledby={`compra-${grupo.tipo}`}>
+          <header class="grupo-topo">
+            <h3 id={`compra-${grupo.tipo}`}>{NOME_DO_GRUPO[grupo.tipo]} <span class="suave">{plural(grupo.itens.length, "material", "materiais")}</span></h3>
+            <strong>{moeda.format(grupo.valor)}</strong>
+          </header>
+          <div class="cabeca grade" aria-hidden="true">
+            <span>TOTVS</span>
+            <span>Material</span>
+            <span class="direita">Em estoque</span>
+            <span class="direita">Comprar</span>
+            <span class="direita">Unitário</span>
+            <span class="direita">Total</span>
+          </div>
+          <ul>
+            {#each grupo.itens as item (item.codigo)}
+              <li>
+                <button type="button" class="grade" onclick={() => (aberto = item.codigo)}>
+                  <span class="codigo totvs" class:falta={!item.totvs}>{item.totvs ?? "Sem código"}</span>
+                  <span class="nome">{item.descricao.trim()}{#if item.observacao}<span class="suave">{item.observacao}</span>{/if}</span>
+                  <span class="direita tem"><strong>{numero.format(disponivel(item))}</strong> <span class="suave">· mínimo {numero.format(item.minimo)}</span>{#if item.aCaminho > 0}<span class="caminho">{numero.format(item.aCaminho)} a caminho</span>{/if}</span>
+                  <span class="direita"><span class="so-celular">Comprar</span> <strong>{numero.format(aComprar(item))}</strong></span>
+                  <span class="direita suave unitario">{item.preco > 0 ? moeda.format(item.preco) : "Sem preço"}</span>
+                  <span class="direita">{moeda.format(valorDaCompra(item))}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/each}
     {/if}
-    {#each visiveis as grupo (grupo.tipo)}
-      <section class="cartao" aria-labelledby={`compra-${grupo.tipo}`}>
-        <header class="grupo-topo">
-          <h3 id={`compra-${grupo.tipo}`}>{NOME_DO_GRUPO[grupo.tipo]} <span class="suave">{plural(grupo.itens.length, "material", "materiais")}</span></h3>
-          <strong>{moeda.format(grupo.valor)}</strong>
-        </header>
-        <div class="cabeca grade" aria-hidden="true">
-          <span>TOTVS</span>
-          <span>Material</span>
-          <span class="direita">Em estoque</span>
-          <span class="direita">Comprar</span>
-          <span class="direita">Unitário</span>
-          <span class="direita">Total</span>
-        </div>
-        <ul>
-          {#each grupo.itens as item (item.codigo)}
-            <li>
-              <button type="button" class="grade" onclick={() => (aberto = item.codigo)}>
-                <span class="codigo totvs" class:falta={!item.totvs}>{item.totvs ?? "Sem código"}</span>
-                <span class="nome">{item.descricao.trim()}{#if item.observacao}<span class="suave">{item.observacao}</span>{/if}</span>
-                <span class="direita tem"><strong>{numero.format(disponivel(item))}</strong> <span class="suave">· mínimo {numero.format(item.minimo)}</span></span>
-                <span class="direita"><span class="so-celular">Comprar</span> <strong>{numero.format(aComprar(item))}</strong></span>
-                <span class="direita suave unitario">{item.preco > 0 ? moeda.format(item.preco) : "Sem preço"}</span>
-                <span class="direita">{moeda.format(valorDaCompra(item))}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/each}
   {/if}
 </section>
+
+{#if marcando}
+  <MarcarPedido itens={visiveis.flatMap((grupo) => grupo.itens)} fechar={() => (marcando = false)} />
+{/if}
 
 {#if dados && daFicha}
   <FichaEstoque item={daFicha} {dados} fechar={() => (aberto = null)} />
@@ -213,6 +252,26 @@
 
   .aviso {
     margin: 0;
+  }
+
+  .vistas {
+    align-self: flex-start;
+  }
+
+  .vistas button {
+    min-height: 42px;
+  }
+
+  .conta {
+    font-size: 0.88em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .caminho {
+    display: block;
+    color: var(--ok-texto);
+    font-size: 0.88rem;
+    font-weight: 500;
   }
 
   .linha-busca {

@@ -303,8 +303,9 @@
                 </span>
                 <span class="direita comprar">
                   {#if base}<span class="so-celular">Outras bases</span> <strong class:suave={l.nasOutras === 0}>{numero.format(l.nasOutras)}</strong>
-                  {:else if l.comprar > 0}<span class="so-celular">Comprar</span> <strong>{numero.format(l.comprar)}</strong>
-                  {:else if l.situacao === "fora"}<span class="suave">Não comprar</span>
+                  {:else if l.comprar > 0}<span class="so-celular">Comprar</span> <strong>{numero.format(l.comprar)}</strong>{#if l.item.aCaminho > 0}<span class="caminho">{numero.format(l.item.aCaminho)} a caminho</span>{/if}
+                  {:else if l.item.aCaminho > 0}<span class="caminho">{numero.format(l.item.aCaminho)} a caminho</span>
+                  {:else if !l.item.comprar}<span class="suave">Não comprar</span>
                   {:else}<span class="suave traco">—</span>{/if}
                 </span>
                 <span class="direita valor">{!base && l.comprar > 0 ? moeda.format(valorDaCompra(l.item)) : ""}</span>
@@ -612,6 +613,13 @@
 
   .comprar strong {
     font-size: 1.12rem;
+  }
+
+  .caminho {
+    display: block;
+    color: var(--ok-texto);
+    font-size: 0.92rem;
+    font-weight: 500;
   }
 
   .seta {

@@ -37,7 +37,7 @@ export async function gerarPlanilhaDeCompras(grupos: GrupoDeCompra[], dia: strin
     aComprar(item),
     item.preco,
     valorDaCompra(item),
-    item.observacao ?? "",
+    [item.aCaminho > 0 ? `${item.aCaminho} já a caminho` : "", item.observacao ?? ""].filter(Boolean).join(". "),
   ]);
   const total = ["", "", "", "", "Total", itens.reduce((soma, item) => soma + aComprar(item), 0), "", itens.reduce((soma, item) => soma + valorDaCompra(item), 0), ""];
   const folha = XLSX.utils.aoa_to_sheet([

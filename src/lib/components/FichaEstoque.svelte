@@ -187,10 +187,13 @@
         <p><strong>{numero.format(emEstoque(item))}</strong> em estoque</p>
         <p><strong>{numero.format(previa.minimo)}</strong> de mínimo</p>
         {#if aComprar(previa) > 0}
-          <p class="compra"><strong>{numero.format(aComprar(previa))}</strong> a comprar, {moeda.format(aComprar(previa) * previa.preco)}</p>
+          <p><strong>{numero.format(aComprar(previa))}</strong> a comprar, {moeda.format(aComprar(previa) * previa.preco)}</p>
         {/if}
       </div>
       <NivelEstoque item={previa} grande />
+      {#if item.aCaminho > 0}
+        <p class="caminho"><strong>{numero.format(item.aCaminho)} a caminho</strong>, já {item.aCaminho === 1 ? "descontado" : "descontados"} da compra. Quando chegar, marque em Compras.</p>
+      {/if}
       <p class="suave">
         {#if media > 0 && disponivel(previa) <= 0}Não há nenhuma unidade disponível.{:else if media > 0}No ritmo atual, dura {textoDaDuracao(duracao(disponivel(previa), media)).toLowerCase()}.{:else}Sem consumo nos meses da média.{/if}
         {ORIGEM[item.minimoOrigem]}{item.minimoAnterior !== null && item.minimoAnterior !== item.minimo ? `; antes o mínimo era ${numero.format(item.minimoAnterior)}` : ""}.
@@ -290,6 +293,10 @@
     font-size: 1.9rem;
     line-height: 1;
     font-variant-numeric: tabular-nums;
+  }
+
+  .caminho {
+    color: var(--ok-texto);
   }
 
   table {

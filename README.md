@@ -148,12 +148,14 @@ A seta ao lado das abas troca o painel para a área de **Estoque**, que substitu
 - **Estoque**: cada material com o que há, o mínimo, quanto tempo dura e quanto comprar. As quatro situações no topo (sem estoque, abaixo do mínimo, no mínimo ou acima, não comprar) filtram a lista; o que está sem estoque e não é comprado aparece nas duas. Com uma base escolhida, saldo, consumo e mínimo passam a ser só dela (o mínimo, na proporção do que ela consome), e a lista mostra quanto há nas outras bases para transferir. A ficha mostra o saldo e o consumo por base, o consumo mês a mês, e edita mínimo, preço, reserva para equipes novas, código TOTVS e se o material entra na compra.
 - **Compras**: o que falta para chegar ao mínimo, por tipo, com o código TOTVS. Sai em Excel (`src/lib/listaDeCompras.ts`) e em PDF (`src/lib/pdfCompras.ts`); com uma busca, só com o que está na tela.
 
-As contas ficam em `src/lib/estoque.ts`: comprar = mínimo - (saldo - reservado). O mínimo de cada material é um valor gravado e só muda quando alguém edita ou confirma **Recalcular mínimos** (média mensal, mais a folga, vezes os meses de cobertura), que mostra o efeito na compra antes de gravar e pode ser desfeito.
+As contas ficam em `src/lib/estoque.ts`: comprar = mínimo - (saldo - reservado) - a caminho. O mínimo de cada material é um valor gravado e só muda quando alguém edita ou confirma **Recalcular mínimos** (média mensal, mais a folga, vezes os meses de cobertura), que mostra o efeito na compra antes de gravar e pode ser desfeito.
 
 **Atualizar dados** lê os dois relatórios do GPM no navegador (`src/lib/planilhaEstoque.ts`, num worker) e reconhece cada um pelas colunas:
 
 - **Saldo**: `BASE`, `CODIGO`, `TIPO`, `MATERIAL`, `QTD DISPONIVEL` e `ULTIMA SAIDA`. Cada importação fica guardada; vale a mais recente.
 - **Baixas**: `estoque_origem`, `data_baixa`, `cod_mater` e `Qtd`. São somadas por mês, material e base de onde saíram. Reimportar um mês troca o mês inteiro, e um mês cujas baixas não chegam ao fim dele fica fora da média.
+
+**Pedidos**: em Compras, **Marcar como pedido** tira os materiais da compra e os leva para **A caminho**, com a data e o número do pedido. Ali se marca o que chegou, no todo ou em parte, ou se cancela o resto; dá para desfazer. O recebido só entra no estoque com o saldo novo do GPM. Se o saldo sobe depois do pedido, a linha avisa que o material pode ter chegado. Fica na tabela `estoque_pedidos`, migração `supabase/migrations/20261230140000_estoque_pedidos.sql`; sem ela, Compras funciona sem essa parte.
 
 Precisa da migração `supabase/migrations/20261230100000_estoque.sql`. Enquanto ela não roda, a área só mostra o aviso.
 

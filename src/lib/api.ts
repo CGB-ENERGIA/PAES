@@ -19,7 +19,16 @@ import type {
   ImportacaoBaixas,
   ListaContatos,
 } from "./tipos";
-import type { ConsumoDoMes, DadosEstoque, DadosItemEstoque, ImportacaoSaldo, OrigemMinimo, Regras } from "./estoque";
+import type {
+  AndamentoDoPedido,
+  ConsumoDoMes,
+  DadosEstoque,
+  DadosItemEstoque,
+  ImportacaoSaldo,
+  NovoPedido,
+  OrigemMinimo,
+  Regras,
+} from "./estoque";
 import { encerrarSessaoLocal, type Usuario } from "./sessao.svelte";
 import { iniciarChamada, terminarChamada } from "./carregamento.svelte";
 
@@ -190,6 +199,10 @@ export const api = {
   // `origens` só vai ao desfazer: devolve a cada item a origem que o mínimo tinha.
   gravarMinimos: (regras: Regras, minimos: Record<number, number>, origens: Record<number, OrigemMinimo> = {}) =>
     requisitar<DadosEstoque>("/api/estoque/minimos", { method: "PUT", body: JSON.stringify({ regras, minimos, origens }) }),
+  registrarPedido: (pedido: NovoPedido) =>
+    requisitar<DadosEstoque>("/api/estoque/pedidos", { method: "POST", body: JSON.stringify(pedido) }),
+  andarPedidos: (itens: AndamentoDoPedido[]) =>
+    requisitar<DadosEstoque>("/api/estoque/pedidos", { method: "PUT", body: JSON.stringify({ itens }) }),
   importarSaldoEstoque: (saldo: ImportacaoSaldo) =>
     requisitar<DadosEstoque>("/api/estoque/saldo", { method: "POST", body: JSON.stringify(saldo) }),
   importarConsumoEstoque: (meses: ConsumoDoMes[]) =>

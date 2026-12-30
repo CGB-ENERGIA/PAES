@@ -31,7 +31,7 @@ export async function gerarPdfDeCompras(grupos: GrupoDeCompra[], diaDoSaldo: str
         { titulo: "Total", largura: 22, direita: true },
       ],
       grupo.itens.map((item) => [
-        item.descricao.trim(),
+        `${item.descricao.trim()}${item.aCaminho > 0 ? ` (mais ${numero.format(item.aCaminho)} a caminho)` : ""}`,
         item.totvs ?? "Sem código",
         `${numero.format(disponivel(item))} / ${numero.format(item.minimo)}`,
         { texto: numero.format(aComprar(item)), cor: TONS.falta.texto },
