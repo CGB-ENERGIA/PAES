@@ -7,7 +7,7 @@ import { hojeEmBrasilia, plural } from "./pdfPainel";
 // O espaço especial entre "R$" e o número não existe na fonte do PDF.
 const dinheiro = (valor: number) => moeda.format(valor).replace(/\s/g, " ");
 
-export async function gerarPdfDeCompras(grupos: GrupoDeCompra[], diaDoSaldo: string | null): Promise<File> {
+export async function gerarPdfDeCompras(grupos: GrupoDeCompra[], diaDoSaldo: string | null, busca = ""): Promise<File> {
   const hoje = hojeEmBrasilia();
   const itens = grupos.flatMap((grupo) => grupo.itens);
   const unidades = grupos.reduce((soma, grupo) => soma + grupo.unidades, 0);
@@ -17,6 +17,7 @@ export async function gerarPdfDeCompras(grupos: GrupoDeCompra[], diaDoSaldo: str
     ["Valor total", dinheiro(grupos.reduce((soma, grupo) => soma + grupo.valor, 0))],
   );
   folha.campos(["Saldo do GPM de", diaDoSaldo ? formatarData(diaDoSaldo) : ""], ["Critério", "O que falta para chegar ao estoque mínimo"]);
+  if (busca) folha.campos(["Só parte da lista", `Materiais com "${busca}"`]);
   for (const grupo of grupos) {
     folha.lista(
       NOME_DO_GRUPO[grupo.tipo],

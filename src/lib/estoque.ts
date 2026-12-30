@@ -100,11 +100,15 @@ export const valorDaCompra = (item: ItemEstoque) => aComprar(item) * item.preco;
 
 export type Situacao = "zerado" | "abaixo" | "ok" | "fora";
 
+// Sem nenhuma unidade vem primeiro, mesmo no que não se compra: a falta existe do mesmo jeito.
 export function situacaoDe(item: ItemEstoque): Situacao {
+  if (disponivel(item) <= 0) return "zerado";
   if (!item.comprar) return "fora";
-  if (disponivel(item) >= item.minimo) return "ok";
-  return disponivel(item) <= 0 ? "zerado" : "abaixo";
+  return disponivel(item) >= item.minimo ? "ok" : "abaixo";
 }
+
+// Os filtros da tela. O que não se compra e está sem estoque aparece nos dois.
+export const estaEm = (item: ItemEstoque, situacao: Situacao) => (situacao === "fora" ? !item.comprar : situacaoDe(item) === situacao);
 
 // O mês conta como completo se a última baixa caiu nos quatro últimos dias dele (fim de semana e feriado não têm baixa).
 export function mesCompleto(mes: string, ate: string): boolean {
@@ -124,6 +128,26 @@ export const mediaDaBase = (item: ItemEstoque, base: Base, posicoes: number[]) =
 
 export const mediaMensal = (item: ItemEstoque, posicoes: number[]) =>
   somar((Object.keys(item.consumo) as Base[]).map((base) => mediaDaBase(item, base, posicoes)));
+
+// O material visto de uma base só: o saldo e o consumo dela, e a parte dela no mínimo, na proporção do que consome.
+// Nulo se a base não tem nem consome o material.
+export function vistoDaBase(item: ItemEstoque, base: Base, posicoes: number[]): ItemEstoque | null {
+  const tem = item.saldos[base] ?? 0;
+  const daBase = mediaDaBase(item, base, posicoes);
+  if (tem === 0 && daBase === 0) return null;
+  const parte = daBase > 0 ? daBase / mediaMensal(item, posicoes) : 0;
+  return {
+    ...item,
+    saldos: { [base]: tem },
+    consumo: { [base]: item.consumo[base] ?? [] },
+    minimo: Math.ceil(Math.round(item.minimo * parte * 1e6) / 1e6),
+    mobilizacao: 0,
+  };
+}
+
+// Bases sem nenhuma unidade de um material que elas usam todo mês.
+export const basesEmFalta = (item: ItemEstoque, posicoes: number[]) =>
+  BASES.filter((base) => (item.saldos[base] ?? 0) <= 0 && mediaDaBase(item, base, posicoes) >= 1);
 
 export const consumoNoMes = (item: ItemEstoque, posicao: number) =>
   somar(Object.values(item.consumo).map((meses) => meses?.[posicao]));

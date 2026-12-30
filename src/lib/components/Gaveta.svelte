@@ -20,7 +20,12 @@
 
   let caixa: HTMLDialogElement | undefined = $state();
 
-  onMount(() => caixa?.showModal());
+  // Ao fechar, quem usa o teclado volta para a linha de onde abriu.
+  onMount(() => {
+    const antes = document.activeElement;
+    caixa?.showModal();
+    return () => setTimeout(() => antes instanceof HTMLElement && antes.isConnected && antes.focus({ preventScroll: true }));
+  });
 
   export function tentarFechar() {
     if (ocupado) return;

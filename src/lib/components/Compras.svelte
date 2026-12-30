@@ -29,18 +29,18 @@
 
   let busca = $state("");
   const palavras = $derived(normalizarTexto(busca).split(/\s+/).filter(Boolean));
-  // A busca só muda o que aparece; os totais e os arquivos são sempre da lista inteira.
+  // Com uma busca, os totais dos grupos e os arquivos são só do que está na tela. A frase do topo é da lista inteira.
   const visiveis = $derived(
-    compra
-      .map((grupo) => ({
-        ...grupo,
-        achados: grupo.itens.filter((item) => {
-          const texto = normalizarTexto(`${item.descricao} ${item.codigo} ${item.totvs ?? ""}`);
-          return palavras.every((palavra) => texto.includes(palavra));
-        }),
-      }))
-      .filter((grupo) => grupo.achados.length > 0),
+    montarCompra(
+      itens.filter((item) => {
+        const texto = normalizarTexto(`${item.descricao} ${item.codigo} ${item.totvs ?? ""}`);
+        return palavras.every((palavra) => texto.includes(palavra));
+      }),
+    ),
   );
+  const buscando = $derived(palavras.length > 0);
+  const achados = $derived(visiveis.reduce((soma, grupo) => soma + grupo.itens.length, 0));
+  const valorAchado = $derived(visiveis.reduce((soma, grupo) => soma + grupo.valor, 0));
 
   let aberto = $state<number | null>(null);
   const daFicha = $derived(dados?.itens.find((item) => item.codigo === aberto) ?? null);
@@ -52,8 +52,8 @@
     await acao();
     gerando = false;
   }
-  const emPdf = () => gerar(() => baixarPdf(async () => (await import("../pdfCompras")).gerarPdfDeCompras(compra, diaDoSaldo)));
-  const emExcel = () => gerar(() => baixarPlanilha(() => gerarPlanilhaDeCompras(compra, dataHoje())));
+  const emPdf = () => gerar(() => baixarPdf(async () => (await import("../pdfCompras")).gerarPdfDeCompras(visiveis, diaDoSaldo, buscando ? busca.trim() : "")));
+  const emExcel = () => gerar(() => baixarPlanilha(() => gerarPlanilhaDeCompras(visiveis, dataHoje())));
 </script>
 
 <section class="compras">
@@ -69,8 +69,8 @@
     </div>
     {#if itens.length > 0}
       <div class="barra-acoes">
-        <button type="button" class="botao-secundario" disabled={gerando} onclick={emPdf}>Lista em PDF</button>
-        <button type="button" class="botao" disabled={gerando} onclick={emExcel}>Baixar em Excel</button>
+        <button type="button" class="botao-secundario" disabled={gerando || achados === 0} onclick={emPdf}>{buscando ? "PDF da busca" : "Lista em PDF"}</button>
+        <button type="button" class="botao" disabled={gerando || achados === 0} onclick={emExcel}>{buscando ? "Excel da busca" : "Baixar em Excel"}</button>
       </div>
     {/if}
   </header>
@@ -94,7 +94,16 @@
         {[semTotvs > 0 ? `${plural(semTotvs, "material está", "materiais estão")} sem código TOTVS` : "", semPreco > 0 ? `${plural(semPreco, "está", "estão")} sem preço` : ""].filter(Boolean).join(" e ")}. Abra o material para completar.
       </p>
     {/if}
-    <input class="busca" type="search" bind:value={busca} placeholder="Buscar na lista" aria-label="Buscar na lista de compras" />
+    <div class="linha-busca">
+      <input class="busca" type="search" bind:value={busca} placeholder="Buscar na lista" aria-label="Buscar na lista de compras" />
+      {#if buscando && achados > 0}
+        <p role="status">
+          Mostrando {numero.format(achados)} de {numero.format(itens.length)}, <strong>{moeda.format(valorAchado)}</strong>. O Excel e o PDF saem só com
+          {achados === 1 ? "ele" : "eles"}.
+          <button type="button" class="botao-texto" onclick={() => (busca = "")}>Limpar busca</button>
+        </p>
+      {/if}
+    </div>
 
     {#if visiveis.length === 0}
       <div class="vazio cartao"><p>Nada na lista com "{busca.trim()}".</p></div>
@@ -108,18 +117,18 @@
         <div class="cabeca grade" aria-hidden="true">
           <span>TOTVS</span>
           <span>Material</span>
-          <span class="direita">Tem e mínimo</span>
+          <span class="direita">Em estoque</span>
           <span class="direita">Comprar</span>
           <span class="direita">Unitário</span>
           <span class="direita">Total</span>
         </div>
         <ul>
-          {#each grupo.achados as item (item.codigo)}
+          {#each grupo.itens as item (item.codigo)}
             <li>
               <button type="button" class="grade" onclick={() => (aberto = item.codigo)}>
                 <span class="codigo totvs" class:falta={!item.totvs}>{item.totvs ?? "Sem código"}</span>
                 <span class="nome">{item.descricao.trim()}{#if item.observacao}<span class="suave">{item.observacao}</span>{/if}</span>
-                <span class="direita tem">{numero.format(disponivel(item))} <span class="suave">de {numero.format(item.minimo)}</span></span>
+                <span class="direita tem"><strong>{numero.format(disponivel(item))}</strong> <span class="suave">· mínimo {numero.format(item.minimo)}</span></span>
                 <span class="direita"><span class="so-celular">Comprar</span> <strong>{numero.format(aComprar(item))}</strong></span>
                 <span class="direita suave unitario">{item.preco > 0 ? moeda.format(item.preco) : "Sem preço"}</span>
                 <span class="direita">{moeda.format(valorDaCompra(item))}</span>
@@ -206,9 +215,20 @@
     margin: 0;
   }
 
+  .linha-busca {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+  }
+
   .busca {
     width: min(420px, 100%);
     height: 44px;
+  }
+
+  .tem strong {
+    font-weight: 500;
   }
 
   .grupo-topo {
@@ -240,7 +260,7 @@
 
   .grade {
     display: grid;
-    grid-template-columns: 118px minmax(0, 1fr) 120px 84px 120px 130px;
+    grid-template-columns: 118px minmax(0, 1fr) 160px 84px 120px 130px;
     align-items: center;
     gap: 6px 20px;
     width: 100%;

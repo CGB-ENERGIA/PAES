@@ -77,6 +77,15 @@
   let erro = $state<string | null>(null);
   let gaveta: Gaveta | undefined = $state();
 
+  // O que a alteração fez com a compra: com um filtro ligado, o material pode sumir da lista logo depois.
+  function efeito(antes: ItemEstoque, campos: Pick<ItemEstoque, "minimo" | "mobilizacao" | "comprar">): string {
+    const era = aComprar(antes);
+    const ficou = aComprar({ ...antes, ...campos });
+    if (era === ficou) return antes.comprar && !campos.comprar ? " Não será mais comprado." : "";
+    if (ficou === 0) return campos.comprar ? " Não precisa mais de compra." : " Saiu da lista de compras.";
+    return era === 0 ? ` Entrou na lista de compras: ${numero.format(ficou)}.` : ` Comprar passou de ${numero.format(era)} para ${numero.format(ficou)}.`;
+  }
+
   async function gravar(ativo: boolean) {
     if (ocupado) return;
     erro = null;
@@ -94,11 +103,13 @@
       observacao: form.observacao.trim() || null,
       ativo,
     };
+    // Antes de gravar: depois, `item` já é o material atualizado.
+    const oQueMudou = item ? efeito(item, campos) : "";
     try {
       estoque.dados = item
         ? await api.atualizarItemEstoque(item.codigo, campos)
         : await api.criarItemEstoque({ codigo: form.codigo, ...campos });
-      mostrarAviso("ok", !ativo ? `"${campos.descricao}" saiu da lista.` : item ? "Material salvo." : `"${campos.descricao}" entrou na lista.`);
+      mostrarAviso("ok", !ativo ? `"${campos.descricao}" saiu da lista.` : item ? `Material salvo.${oQueMudou}` : `"${campos.descricao}" entrou na lista.`);
       fechar();
     } catch (falha) {
       erro = falha instanceof Error ? falha.message : "Não foi possível salvar o material.";
@@ -112,6 +123,39 @@
     void gravar(false);
   }
 </script>
+
+{#snippet cadastro()}
+  {#if !item}
+    <label class="campo">
+      <span>Código no GPM</span>
+      <input type="number" inputmode="numeric" min="1" step="1" bind:value={form.codigo} required />
+    </label>
+  {/if}
+  <label class="campo">
+    <span>Descrição</span>
+    <textarea rows="2" maxlength="200" bind:value={form.descricao} required></textarea>
+  </label>
+  <div class="trio">
+    <label class="campo">
+      <span>Preço (R$)</span>
+      <input type="number" inputmode="decimal" min="0" step="0.01" bind:value={form.preco} placeholder="0,00" />
+    </label>
+    <label class="campo">
+      <span>Código TOTVS</span>
+      <input maxlength="30" bind:value={form.totvs} />
+    </label>
+    <label class="campo">
+      <span>Tipo</span>
+      <select bind:value={form.tipo}>
+        {#each TIPOS_ESTOQUE as tipo (tipo)}<option value={tipo}>{NOME_DO_TIPO[tipo]}</option>{/each}
+      </select>
+    </label>
+  </div>
+  <label class="campo">
+    <span>Observação</span>
+    <textarea rows="2" maxlength="500" bind:value={form.observacao}></textarea>
+  </label>
+{/snippet}
 
 {#snippet selos()}
   {#if item}
@@ -152,7 +196,34 @@
         {ORIGEM[item.minimoOrigem]}{item.minimoAnterior !== null && item.minimoAnterior !== item.minimo ? `; antes o mínimo era ${numero.format(item.minimoAnterior)}` : ""}.
       </p>
     </section>
+  {/if}
 
+  <section class="form" aria-labelledby="titulo-form">
+    {#if item}<h4 id="titulo-form">Compra</h4>{:else}{@render cadastro()}{/if}
+    <label class="opcao">
+      <input type="checkbox" bind:checked={form.comprar} />
+      <span><strong>Entra na lista de compras</strong><span class="suave">Desmarque o que não vai ser comprado, mesmo abaixo do mínimo.</span></span>
+    </label>
+    <div class="dupla">
+      <label class="campo">
+        <span>Estoque mínimo</span>
+        <input type="number" inputmode="numeric" min="0" step="1" bind:value={form.minimo} placeholder="0" />
+      </label>
+      <label class="campo">
+        <span>Reservado para equipes novas</span>
+        <input type="number" inputmode="numeric" step="1" bind:value={form.mobilizacao} />
+      </label>
+    </div>
+    {#if sugerido !== null && sugerido !== form.minimo}
+      <p class="sugestao">
+        Pelo consumo, com {comUmaCasa(dados.regras.cobertura)} {dados.regras.cobertura === 1 ? "mês" : "meses"} e folga de {comUmaCasa(dados.regras.margem)}%, o mínimo seria <strong>{numero.format(sugerido)}</strong>.
+        <button type="button" class="botao-texto" onclick={() => (form.minimo = sugerido)}>Usar {numero.format(sugerido)}</button>
+      </p>
+    {/if}
+    <p class="suave ajuda">O reservado sai do disponível e aumenta a compra. Um número negativo diminui a compra desta vez.</p>
+  </section>
+
+  {#if item}
     {#if bases.length > 0}
       <section aria-labelledby="titulo-bases">
         <h4 id="titulo-bases">Por base</h4>
@@ -178,65 +249,13 @@
         <ConsumoMensal {item} meses={dados.meses} {posicoes} {media} />
       </section>
     {/if}
-  {/if}
 
-  <section class="form" aria-labelledby="titulo-form">
-    {#if item}<h4 id="titulo-form">Compra e cadastro</h4>{/if}
-    {#if !item}
-      <label class="campo">
-        <span>Código no GPM</span>
-        <input type="number" inputmode="numeric" min="1" step="1" bind:value={form.codigo} required />
-      </label>
-    {/if}
-    <div class="dupla">
-      <label class="campo">
-        <span>Estoque mínimo</span>
-        <input type="number" inputmode="numeric" min="0" step="1" bind:value={form.minimo} placeholder="0" />
-      </label>
-      <label class="campo">
-        <span>Preço (R$)</span>
-        <input type="number" inputmode="decimal" min="0" step="0.01" bind:value={form.preco} placeholder="0,00" />
-      </label>
-    </div>
-    {#if sugerido !== null && sugerido !== form.minimo}
-      <p class="sugestao">
-        Pelo consumo, com {comUmaCasa(dados.regras.cobertura)} {dados.regras.cobertura === 1 ? "mês" : "meses"} e folga de {comUmaCasa(dados.regras.margem)}%, o mínimo seria <strong>{numero.format(sugerido)}</strong>.
-        <button type="button" class="botao-texto" onclick={() => (form.minimo = sugerido)}>Usar {numero.format(sugerido)}</button>
-      </p>
-    {/if}
-    <label class="opcao">
-      <input type="checkbox" bind:checked={form.comprar} />
-      <span><strong>Entra na lista de compras</strong><span class="suave">Desmarque o que não vai ser comprado, mesmo abaixo do mínimo.</span></span>
-    </label>
-    <label class="campo">
-      <span>Reservado para equipes novas</span>
-      <input type="number" inputmode="numeric" step="1" bind:value={form.mobilizacao} />
-      <span class="suave">Sai do disponível e aumenta a compra. Use um número negativo para comprar menos desta vez.</span>
-    </label>
-    <label class="campo">
-      <span>Observação</span>
-      <textarea rows="2" maxlength="500" bind:value={form.observacao}></textarea>
-    </label>
-    <label class="campo">
-      <span>Descrição</span>
-      <textarea rows="2" maxlength="200" bind:value={form.descricao} required></textarea>
-    </label>
-    <div class="dupla">
-      <label class="campo">
-        <span>Código TOTVS</span>
-        <input maxlength="30" bind:value={form.totvs} />
-      </label>
-      <label class="campo">
-        <span>Tipo</span>
-        <select bind:value={form.tipo}>
-          {#each TIPOS_ESTOQUE as tipo (tipo)}<option value={tipo}>{NOME_DO_TIPO[tipo]}</option>{/each}
-        </select>
-      </label>
-    </div>
-    {#if item}
+    <section class="form" aria-labelledby="titulo-cadastro">
+      <h4 id="titulo-cadastro">Cadastro</h4>
+      {@render cadastro()}
       <div><button type="button" class="botao-perigo" disabled={ocupado} onclick={retirar}>Tirar da lista do estoque</button></div>
-    {/if}
-  </section>
+    </section>
+  {/if}
 </Gaveta>
 
 <style>
@@ -329,8 +348,15 @@
     font-size: 0.92rem;
   }
 
-  .campo > .suave {
-    font-size: 0.9rem;
+  .trio {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr 1.1fr;
+    gap: 14px;
+  }
+
+  .ajuda {
+    margin-top: -6px;
+    font-size: 0.92rem;
   }
 
   .campo input,
@@ -379,5 +405,15 @@
   .opcao strong,
   .opcao .suave {
     display: block;
+  }
+
+  @media (max-width: 480px) {
+    .trio {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .dupla {
+      align-items: end;
+    }
   }
 </style>

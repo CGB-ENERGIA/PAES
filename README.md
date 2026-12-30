@@ -145,8 +145,8 @@ Toda blitz nova exige o **nome de quem inspeciona** (texto livre, 3 a 80 caracte
 
 A seta ao lado das abas troca o painel para a área de **Estoque**, que substitui a planilha "Relatório de estoque mínimo". Ela tem duas abas:
 
-- **Estoque**: cada material com o que há, o mínimo, quanto tempo dura e quanto comprar. As quatro situações no topo (zerado, abaixo do mínimo, no mínimo ou acima, não comprar) filtram a lista. A ficha mostra o saldo e o consumo por base, o consumo mês a mês, e edita mínimo, preço, reserva para equipes novas, código TOTVS e se o material entra na compra.
-- **Compras**: o que falta para chegar ao mínimo, por tipo, com o código TOTVS. Sai em Excel (`src/lib/listaDeCompras.ts`) e em PDF (`src/lib/pdfCompras.ts`).
+- **Estoque**: cada material com o que há, o mínimo, quanto tempo dura e quanto comprar. As quatro situações no topo (sem estoque, abaixo do mínimo, no mínimo ou acima, não comprar) filtram a lista; o que está sem estoque e não é comprado aparece nas duas. Com uma base escolhida, saldo, consumo e mínimo passam a ser só dela (o mínimo, na proporção do que ela consome), e a lista mostra quanto há nas outras bases para transferir. A ficha mostra o saldo e o consumo por base, o consumo mês a mês, e edita mínimo, preço, reserva para equipes novas, código TOTVS e se o material entra na compra.
+- **Compras**: o que falta para chegar ao mínimo, por tipo, com o código TOTVS. Sai em Excel (`src/lib/listaDeCompras.ts`) e em PDF (`src/lib/pdfCompras.ts`); com uma busca, só com o que está na tela.
 
 As contas ficam em `src/lib/estoque.ts`: comprar = mínimo - (saldo - reservado). O mínimo de cada material é um valor gravado e só muda quando alguém edita ou confirma **Recalcular mínimos** (média mensal, mais a folga, vezes os meses de cobertura), que mostra o efeito na compra antes de gravar e pode ser desfeito.
 

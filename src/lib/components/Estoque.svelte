@@ -3,17 +3,23 @@
   import { mostrarAviso } from "../avisos.svelte";
   import {
     aComprar,
+    BASES,
+    basesEmFalta,
     comUmaCasa,
     disponivel,
     duracao,
     emEstoque,
+    estaEm,
     mediaMensal,
     mesesDaMedia,
     NOME_DO_TIPO,
+    nomeDaBase,
     situacaoDe,
     textoDaDuracao,
     TIPOS_ESTOQUE,
     valorDaCompra,
+    vistoDaBase,
+    type Base,
     type ItemEstoque,
     type OrigemMinimo,
     type Regras,
@@ -43,26 +49,32 @@
 
   // ---- Filtros ----
 
-  type Ordem = "urgencia" | "valor" | "duracao" | "consumo" | "nome";
-  const salvo = lerEstado("estoque", { situacao: "", tipo: "", busca: "", ordem: "urgencia" as string });
+  type Ordem = "acaba" | "minimo" | "valor" | "consumo" | "nome";
+  const salvo = lerEstado("estoque", { situacao: "", tipo: "", base: "", busca: "", ordem: "acaba" as string });
   let situacao = $state(salvo.situacao as Situacao | "");
   let tipo = $state(salvo.tipo as TipoEstoque | "");
+  let base = $state<Base | "">((BASES as readonly string[]).includes(salvo.base) ? (salvo.base as Base) : "");
   let busca = $state(salvo.busca);
   let ordem = $state(salvo.ordem as Ordem);
 
   $effect(() => {
-    guardarEstado("estoque", { situacao, tipo, busca, ordem });
+    guardarEstado("estoque", { situacao, tipo, base, busca, ordem });
   });
 
   const dados = $derived(estoque.dados);
   const posicoes = $derived(dados ? mesesDaMedia(dados.meses, dados.regras.janela) : []);
 
-  // As contas de cada material, feitas uma vez só.
+  // As contas de cada material, feitas uma vez só. Com uma base escolhida, tudo na linha é dela.
   const linhas = $derived(
-    (dados?.itens ?? []).map((item) => {
+    (dados?.itens ?? []).flatMap((inteiro) => {
+      const item = base ? vistoDaBase(inteiro, base, posicoes) : inteiro;
+      if (!item) return [];
       const media = mediaMensal(item, posicoes);
       return {
         item,
+        // De onde dá para transferir, em vez de comprar.
+        nasOutras: emEstoque(inteiro) - emEstoque(item),
+        faltaEm: base || disponivel(inteiro) <= 0 ? [] : basesEmFalta(inteiro, posicoes),
         media,
         situacao: situacaoDe(item),
         tem: disponivel(item),
@@ -76,38 +88,52 @@
   const palavras = $derived(normalizarTexto(busca).split(/\s+/).filter(Boolean));
   const daBusca = $derived(linhas.filter((l) => palavras.every((palavra) => l.texto.includes(palavra))));
   const contarTipo = (t: TipoEstoque | "") =>
-    daBusca.filter((l) => (!t || l.item.tipo === t) && (!situacao || l.situacao === situacao)).length;
-  const contarSituacao = (s: Situacao) => daBusca.filter((l) => l.situacao === s && (!tipo || l.item.tipo === tipo)).length;
+    daBusca.filter((l) => (!t || l.item.tipo === t) && (!situacao || estaEm(l.item, situacao))).length;
+  const doTipo = $derived(daBusca.filter((l) => !tipo || l.item.tipo === tipo));
 
   type Linha = (typeof linhas)[number];
   const porNome = (a: Linha, b: Linha) => a.item.descricao.trim().localeCompare(b.item.descricao.trim(), "pt-BR");
+  const porConsumo = (a: Linha, b: Linha) => b.media - a.media || porNome(a, b);
   // Quanto do mínimo ainda tem. O que não se compra vai para o fim.
-  const parteDoMinimo = (l: Linha) => (l.situacao === "fora" ? Infinity : l.item.minimo > 0 ? l.tem / l.item.minimo : 1000);
+  const parteDoMinimo = (l: Linha) => (l.item.comprar ? 0 : 1e6) + (l.item.minimo > 0 ? Math.max(0, l.tem) / l.item.minimo : 1000);
   const comparar: Record<Ordem, (a: Linha, b: Linha) => number> = {
-    urgencia: (a, b) => (parteDoMinimo(a) === parteDoMinimo(b) ? b.comprar * b.item.preco - a.comprar * a.item.preco : parteDoMinimo(a) - parteDoMinimo(b)) || porNome(a, b),
+    // Entre os que já acabaram, primeiro os que se compram e, deles, os de maior consumo.
+    acaba: (a, b) => (a.dura ?? 1e9) - (b.dura ?? 1e9) || Number(b.item.comprar) - Number(a.item.comprar) || porConsumo(a, b),
+    minimo: (a, b) => parteDoMinimo(a) - parteDoMinimo(b) || porConsumo(a, b),
     valor: (a, b) => valorDaCompra(b.item) - valorDaCompra(a.item) || porNome(a, b),
-    duracao: (a, b) => (a.dura ?? 1e9) - (b.dura ?? 1e9) || porNome(a, b),
-    consumo: (a, b) => b.media - a.media || porNome(a, b),
+    consumo: porConsumo,
     nome: porNome,
   };
-  const visiveis = $derived(
-    daBusca
-      .filter((l) => (!tipo || l.item.tipo === tipo) && (!situacao || l.situacao === situacao))
-      .sort(comparar[ordem] ?? comparar.urgencia),
-  );
+  const ORDENS: [Ordem, string][] = [
+    ["acaba", "Acaba primeiro"],
+    ["minimo", "Mais longe do mínimo"],
+    ["valor", "Maior valor de compra"],
+    ["consumo", "Maior consumo"],
+    ["nome", "Nome (A a Z)"],
+  ];
+  if (!ORDENS.some(([id]) => id === ordem)) ordem = "acaba";
+  const visiveis = $derived(doTipo.filter((l) => !situacao || estaEm(l.item, situacao)).sort(comparar[ordem]));
 
   // ---- Números do topo ----
 
-  const paraComprar = $derived(linhas.filter((l) => l.comprar > 0));
-  const valorCompra = $derived(paraComprar.reduce((soma, l) => soma + valorDaCompra(l.item), 0));
-  const valorEstoque = $derived(linhas.reduce((soma, l) => soma + emEstoque(l.item) * l.item.preco, 0));
+  // A frase do topo é sempre da empresa toda.
+  const paraComprar = $derived((dados?.itens ?? []).filter((item) => aComprar(item) > 0));
+  const valorCompra = $derived(paraComprar.reduce((soma, item) => soma + valorDaCompra(item), 0));
+  const valorEstoque = $derived((dados?.itens ?? []).reduce((soma, item) => soma + emEstoque(item) * item.preco, 0));
 
-  const SITUACOES: { id: Situacao; nome: string; ajuda: string }[] = [
-    { id: "zerado", nome: "Zerados", ajuda: "Sem nenhuma unidade disponível" },
-    { id: "abaixo", nome: "Abaixo do mínimo", ajuda: "Têm estoque, mas menos que o mínimo" },
-    { id: "ok", nome: "No mínimo ou acima", ajuda: "Não precisam de compra" },
-    { id: "fora", nome: "Não comprar", ajuda: "Ficaram fora da lista de compras" },
-  ];
+  // O total de cada uma é o que o clique mostra. A largura conta cada material uma vez só, e a nota liga os dois grupos
+  // que se cruzam: o que está sem estoque por decisão de não comprar.
+  const situacoes = $derived.by(() => {
+    const contar = (s: Situacao) => doTipo.filter((l) => estaEm(l.item, s)).length;
+    const cruzados = doTipo.filter((l) => l.situacao === "zerado" && !l.item.comprar).length;
+    const lista: { id: Situacao; nome: string; nota: string }[] = [
+      { id: "zerado", nome: "Sem estoque", nota: cruzados > 0 ? `${numero.format(cruzados)} fora da compra` : "" },
+      { id: "abaixo", nome: "Abaixo do mínimo", nota: "" },
+      { id: "ok", nome: "No mínimo ou acima", nota: "" },
+      { id: "fora", nome: "Não comprar", nota: cruzados > 0 ? `${numero.format(cruzados)} sem estoque` : "" },
+    ];
+    return lista.map((s) => ({ ...s, total: contar(s.id), peso: doTipo.filter((l) => l.situacao === s.id).length }));
+  });
 
   const diasDesde = (dia: string) => Math.round((Date.parse(dataHoje()) - Date.parse(dia)) / 86_400_000);
   const quando = (dia: string) => {
@@ -159,6 +185,7 @@
 
   const limpar = () => {
     busca = "";
+    base = "";
     tipo = "";
     situacao = "";
   };
@@ -168,7 +195,7 @@
   <header class="topo-pagina">
     <div>
       <h2>Estoque</h2>
-      {#if dados?.noBanco && linhas.length > 0}
+      {#if dados?.noBanco && dados.itens.length > 0}
         <p>
           <strong>{moeda.format(valorCompra)}</strong> para levar {plural(paraComprar.length, "material", "materiais")} de volta ao mínimo.
           Hoje há <strong>{moeda.format(valorEstoque)}</strong> em estoque.
@@ -197,19 +224,17 @@
     </p>
   {:else}
     <div class="situacoes cartao" role="group" aria-label="Filtrar por situação">
-      {#each SITUACOES as s (s.id)}
-        {@const total = contarSituacao(s.id)}
+      {#each situacoes as s (s.id)}
         <button
           type="button"
           class="situacao {s.id}"
-          style:--peso={total}
+          style:--peso={s.peso}
           aria-pressed={situacao === s.id}
-          title={s.ajuda}
           onclick={() => (situacao = situacao === s.id ? "" : s.id)}
         >
           <span class="faixa"></span>
-          <strong>{numero.format(total)}</strong>
-          <span>{s.nome}</span>
+          <strong>{numero.format(s.total)}</strong>
+          <span class="rotulo-situacao">{s.nome}{#if s.nota}<small>{s.nota}</small>{/if}</span>
         </button>
       {/each}
     </div>
@@ -225,14 +250,21 @@
             </button>
           {/each}
         </div>
+        <select bind:value={base} aria-label="Base">
+          <option value="">Todas as bases</option>
+          {#each BASES as b (b)}<option value={b}>Base {nomeDaBase(b)}</option>{/each}
+        </select>
         <select bind:value={ordem} aria-label="Ordem">
-          <option value="urgencia">Mais urgente</option>
-          <option value="valor">Maior valor de compra</option>
-          <option value="duracao">Acaba primeiro</option>
-          <option value="consumo">Maior consumo</option>
-          <option value="nome">Nome (A a Z)</option>
+          {#each ORDENS as [id, nome] (id)}<option value={id}>{nome}</option>{/each}
         </select>
       </div>
+
+      {#if base}
+        <p class="nota-base">
+          Só o que a base {nomeDaBase(base)} tem ou usa. O mínimo aqui é a parte dela no consumo, e "Outras bases" mostra de onde dá para
+          transferir antes de comprar.
+        </p>
+      {/if}
 
       <p class="de-quando">
         {#if diaDoSaldo}<span class:velho={saldoVelho}>Saldo do GPM de {formatarData(diaDoSaldo)}, {quando(diaDoSaldo)}</span>{:else}<span class="velho">Nenhum saldo importado</span>{/if}
@@ -241,16 +273,16 @@
 
       {#if visiveis.length === 0}
         <div class="vazio">
-          <p>{linhas.length === 0 ? "Nenhum material na lista ainda." : "Nenhum material com esses filtros."}</p>
-          {#if linhas.length > 0}<button type="button" class="botao-texto" onclick={limpar}>Limpar filtros</button>{/if}
+          <p>{dados.itens.length === 0 ? "Nenhum material na lista ainda." : "Nenhum material com esses filtros."}</p>
+          {#if dados.itens.length > 0}<button type="button" class="botao-texto" onclick={limpar}>Limpar filtros</button>{/if}
         </div>
       {:else}
         <div class="cabeca grade" aria-hidden="true">
           <span>Material</span>
-          <span>Em estoque e mínimo</span>
+          <span class="medidor"><span>{base ? `Na base ${nomeDaBase(base)}` : "Em estoque"}</span><span class="legenda"><i></i> mínimo</span></span>
           <span>Dura</span>
-          <span class="direita">Comprar</span>
-          <span class="direita">Valor</span>
+          <span class="direita">{base ? "Outras bases" : "Comprar"}</span>
+          <span class="direita">{base ? "" : "Valor"}</span>
           <span></span>
         </div>
         <ul>
@@ -260,20 +292,22 @@
                 <span class="nome">
                   {l.item.descricao.trim()}
                   <span class="suave"><span class="codigo">{l.item.codigo}</span> · {NOME_DO_TIPO[l.item.tipo]}</span>
+                  {#if l.faltaEm.length > 0}<span class="falta-em">Sem estoque em {l.faltaEm.map(nomeDaBase).join(", ")}</span>{/if}
                 </span>
                 <span class="medidor">
-                  <span class="quanto"><strong>{numero.format(l.tem)}</strong> <span class="suave">de {numero.format(l.item.minimo)}</span></span>
+                  <span class="quanto"><strong>{numero.format(l.tem)}</strong> <span class="suave">· mínimo {numero.format(l.item.minimo)}</span></span>
                   <NivelEstoque item={l.item} />
                 </span>
                 <span class="dura" class:suave={l.dura === null || l.dura >= 3} title={`Consumo médio de ${comUmaCasa(l.media)} por mês`}>
                   {#if l.dura}<span class="so-celular">Dura</span>{/if} {textoDaDuracao(l.dura)}
                 </span>
                 <span class="direita comprar">
-                  {#if l.comprar > 0}<span class="so-celular">Comprar</span> <strong>{numero.format(l.comprar)}</strong>
+                  {#if base}<span class="so-celular">Outras bases</span> <strong class:suave={l.nasOutras === 0}>{numero.format(l.nasOutras)}</strong>
+                  {:else if l.comprar > 0}<span class="so-celular">Comprar</span> <strong>{numero.format(l.comprar)}</strong>
                   {:else if l.situacao === "fora"}<span class="suave">Não comprar</span>
                   {:else}<span class="suave traco">—</span>{/if}
                 </span>
-                <span class="direita valor">{l.comprar > 0 ? moeda.format(valorDaCompra(l.item)) : ""}</span>
+                <span class="direita valor">{!base && l.comprar > 0 ? moeda.format(valorDaCompra(l.item)) : ""}</span>
                 <svg class="seta" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5" /></svg>
               </button>
             </li>
@@ -375,7 +409,7 @@
     align-content: start;
     gap: 0 8px;
     flex: var(--peso) 1 0;
-    min-width: 168px;
+    min-width: 192px;
     padding: 0 16px 12px;
     background: none;
     border: 0;
@@ -421,12 +455,18 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .situacao > span:last-child {
+  .rotulo-situacao {
     color: var(--tinta-suave);
     font-weight: 500;
   }
 
-  .situacao[aria-pressed="true"] > span:last-child {
+  .rotulo-situacao small {
+    display: block;
+    font-size: 0.88rem;
+    font-weight: 400;
+  }
+
+  .situacao[aria-pressed="true"] > .rotulo-situacao {
     color: var(--tinta);
   }
 
@@ -450,7 +490,11 @@
   .conta {
     font-size: 0.88em;
     font-variant-numeric: tabular-nums;
-    opacity: 0.75;
+    opacity: 0.8;
+  }
+
+  [aria-pressed="true"] > .conta {
+    opacity: 1;
   }
 
   .de-quando {
@@ -462,6 +506,11 @@
     font-size: 0.92rem;
   }
 
+  .nota-base {
+    max-width: 75ch;
+    padding: 12px 16px 0;
+  }
+
   .velho {
     color: var(--atencao-texto);
     font-weight: 600;
@@ -469,7 +518,7 @@
 
   .grade {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 240px 130px 100px 130px 18px;
+    grid-template-columns: minmax(0, 1fr) 290px 130px 100px 130px 18px;
     align-items: center;
     gap: 6px 22px;
     width: 100%;
@@ -522,9 +571,33 @@
     font-size: 0.88rem;
   }
 
+  .falta-em {
+    display: block;
+    margin-top: 2px;
+    color: var(--atencao-texto);
+    font-weight: 500;
+    font-size: 0.88rem;
+  }
+
+  /* No cabeçalho, o traço da barra com o nome dele */
+  .legenda {
+    display: flex;
+    align-items: center;
+    padding-left: calc(100% / 1.5 - 1px);
+    gap: 6px;
+    font-weight: 400;
+  }
+
+  .legenda i {
+    flex: none;
+    width: 2px;
+    height: 14px;
+    background: var(--tinta);
+  }
+
   .medidor {
     display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
+    grid-template-columns: 146px minmax(0, 1fr);
     align-items: center;
     gap: 10px;
     font-variant-numeric: tabular-nums;
@@ -583,7 +656,7 @@
 
   @media (max-width: 1100px) {
     .grade {
-      grid-template-columns: minmax(0, 1fr) 200px 120px 80px 110px 18px;
+      grid-template-columns: minmax(0, 1fr) 250px 120px 90px 110px 18px;
       gap: 6px 14px;
     }
   }
@@ -641,6 +714,7 @@
 
     .alternador button {
       flex: 1 0 auto;
+      min-height: 44px;
       padding: 0 6px;
     }
 
