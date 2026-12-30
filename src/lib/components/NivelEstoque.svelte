@@ -62,6 +62,6 @@
     width: 2px;
     margin-left: -1px;
     background: var(--tinta);
-    box-shadow: 0 0 0 1.5px var(--superficie-elevada);
+    box-shadow: 0 0 0 1.5px var(--fundo-do-nivel, var(--superficie-elevada));
   }
 </style>

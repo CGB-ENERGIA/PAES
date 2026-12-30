@@ -288,7 +288,7 @@
         <ul>
           {#each visiveis as l (l.item.codigo)}
             <li>
-              <button type="button" class="grade" onclick={() => (aberta = { tipo: "ficha", codigo: l.item.codigo })}>
+              <button type="button" class="grade" class:nao-comprar={!l.item.comprar} onclick={() => (aberta = { tipo: "ficha", codigo: l.item.codigo })}>
                 <span class="nome">
                   {l.item.descricao.trim()}
                   <span class="suave"><span class="codigo">{l.item.codigo}</span> · {NOME_DO_TIPO[l.item.tipo]}</span>
@@ -305,7 +305,7 @@
                   {#if base}<span class="so-celular">Outras bases</span> <strong class:suave={l.nasOutras === 0}>{numero.format(l.nasOutras)}</strong>
                   {:else if l.comprar > 0}<span class="so-celular">Comprar</span> <strong>{numero.format(l.comprar)}</strong>{#if l.item.aCaminho > 0}<span class="caminho">{numero.format(l.item.aCaminho)} a caminho</span>{/if}
                   {:else if l.item.aCaminho > 0}<span class="caminho">{numero.format(l.item.aCaminho)} a caminho</span>
-                  {:else if !l.item.comprar}<span class="suave">Não comprar</span>
+                  {:else if !l.item.comprar}<span class="recusado">Não comprar</span>
                   {:else}<span class="suave traco">—</span>{/if}
                 </span>
                 <span class="direita valor">{!base && l.comprar > 0 ? moeda.format(valorDaCompra(l.item)) : ""}</span>
@@ -553,6 +553,21 @@
 
   li .grade:hover {
     background: color-mix(in srgb, var(--primaria) 7%, transparent);
+  }
+
+  /* Fora da compra: a linha inteira em vermelho, para a decisão aparecer em qualquer filtro */
+  li .nao-comprar {
+    --fundo-do-nivel: var(--falta-suave);
+    background: var(--falta-suave);
+  }
+
+  li .nao-comprar:hover {
+    background: color-mix(in srgb, var(--falta) 14%, var(--falta-suave));
+  }
+
+  .recusado {
+    color: var(--falta-texto);
+    font-weight: 600;
   }
 
   li .grade:focus-visible {

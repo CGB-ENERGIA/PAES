@@ -102,6 +102,7 @@ Cantos de 4px nas etiquetas, 6px nos painéis e campos. Ilhó da etiqueta é uma
 - **PDF do checklist**: sempre claro, com o símbolo oficial, um filete vinho sob o cabeçalho e as etiquetas de situação nas cores do tema claro.
 - **Seta de área**: ao lado das abas, só para o proprietário. Troca as abas da barra pelas do estoque; no estoque fica à esquerda e volta.
 - **Nível de estoque** (`NivelEstoque`): barra com o traço do mínimo sempre no mesmo lugar, para comparar um material com outro. Vermelho = sem estoque, âmbar = abaixo do mínimo, verde = no mínimo ou acima, cinza = fora da compra. Sempre com o número ao lado.
+- **Linha "Não comprar"**: fundo `falta-suave` na linha inteira e o rótulo em `falta-texto`, em qualquer filtro da página Estoque.
 - **Faixa de situações do estoque**: a largura de cada parte é a fatia dela no total, e cada parte é um filtro.
 - **Ícone de tema**: `IconeTema` é o único ícone de tema, usado no cabeçalho e no login.
 
